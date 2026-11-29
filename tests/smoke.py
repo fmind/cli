@@ -31,6 +31,59 @@ async def _catalog(list_page: Callable[..., Awaitable[Any]], field: str) -> list
         seen.add(cursor)
 
 
+async def _tool_arguments(tool_name: str) -> dict[str, Any]:
+    """Build read-only arguments from live documents instead of hardcoded portfolio facts."""
+    if tool_name in {"search_articles", "search_news"}:
+        return {"query": "compatibility", "limit": 1}
+    if tool_name == "get_article":
+        posts = (await asyncio.to_thread(load_profile))["articles"]
+        if not posts:
+            raise RuntimeError("the website lists no article for the MCP read check")
+        return {"slug": posts[0]["slug"]}
+    if tool_name == "get_news":
+        editions = (await asyncio.to_thread(load_news))["editions"]
+        if not editions:
+            raise RuntimeError("the website lists no news edition for the MCP read check")
+        return {"slug": editions[0]["slug"]}
+    if tool_name == "compare_llm_hosting":
+        return {"parameters": {}}
+    return {}
+
+
+async def _smoke_tools(client: Client, tools: list[Any]) -> None:
+    for tool in tools:
+        if not tool.annotations or not tool.annotations.read_only_hint:
+            raise RuntimeError(f"MCP tool {tool.name} is no longer advertised as read-only")
+        arguments = await _tool_arguments(tool.name)
+        print(f"check MCP tools/call {tool.name}", flush=True)
+        result = await client.call_tool(tool.name, arguments)
+        if result.is_error or not result.content:
+            raise RuntimeError(f"MCP tools/call {tool.name} failed")
+        print(f"ok    MCP tools/call {tool.name}")
+
+
+async def _smoke_resources(client: Client, resources: list[Any]) -> None:
+    for resource in resources:
+        result = await client.read_resource(str(resource.uri))
+        if not result.contents:
+            raise RuntimeError(f"MCP resources/read {resource.name} returned no content")
+        if resource.name == "profile":
+            content = result.contents[0]
+            if not isinstance(content, TextResourceContents):
+                raise RuntimeError("MCP resources/read profile is no longer text")
+            _parse_profile(content.text.encode())
+        print(f"ok    MCP resources/read {resource.name}")
+
+
+async def _smoke_prompts(client: Client, prompts: list[Any]) -> None:
+    for prompt in prompts:
+        arguments = {arg.name: "Compatibility check" for arg in prompt.arguments or [] if arg.required}
+        result = await client.get_prompt(prompt.name, arguments)
+        if not result.messages:
+            raise RuntimeError(f"MCP prompts/get {prompt.name} returned no messages")
+        print(f"ok    MCP prompts/get {prompt.name}")
+
+
 async def smoke_mcp() -> None:
     """Exercise the advertised read-only surface through the real stdio bridge."""
     params = StdioServerParameters(
@@ -45,49 +98,9 @@ async def smoke_mcp() -> None:
         await _catalog(client.list_resource_templates, "resource_templates")
         if not (tools and resources and prompts):
             raise RuntimeError("MCP discovery returned an empty tools, resources, or prompts catalog")
-        for tool in tools:
-            if not tool.annotations or not tool.annotations.read_only_hint:
-                raise RuntimeError(f"MCP tool {tool.name} is no longer advertised as read-only")
-            # The SDK validates results against live output schemas. Discover
-            # slugs from the live documents instead of storing portfolio facts.
-            arguments = {}
-            if tool.name == "search_articles":
-                arguments = {"query": "compatibility", "limit": 1}
-            elif tool.name == "get_article":
-                posts = (await asyncio.to_thread(load_profile))["articles"]
-                if not posts:
-                    raise RuntimeError("the website lists no article for the MCP read check")
-                arguments = {"slug": posts[0]["slug"]}
-            elif tool.name == "search_news":
-                arguments = {"query": "compatibility", "limit": 1}
-            elif tool.name == "get_news":
-                editions = (await asyncio.to_thread(load_news))["editions"]
-                if not editions:
-                    raise RuntimeError("the website lists no news edition for the MCP read check")
-                arguments = {"slug": editions[0]["slug"]}
-            elif tool.name == "compare_llm_hosting":
-                arguments = {"parameters": {}}
-            print(f"check MCP tools/call {tool.name}", flush=True)
-            result = await client.call_tool(tool.name, arguments)
-            if result.is_error or not result.content:
-                raise RuntimeError(f"MCP tools/call {tool.name} failed")
-            print(f"ok    MCP tools/call {tool.name}")
-        for resource in resources:
-            result = await client.read_resource(str(resource.uri))
-            if not result.contents:
-                raise RuntimeError(f"MCP resources/read {resource.name} returned no content")
-            if resource.name == "profile":
-                content = result.contents[0]
-                if not isinstance(content, TextResourceContents):
-                    raise RuntimeError("MCP resources/read profile is no longer text")
-                _parse_profile(content.text.encode())
-            print(f"ok    MCP resources/read {resource.name}")
-        for prompt in prompts:
-            arguments = {arg.name: "Compatibility check" for arg in prompt.arguments or [] if arg.required}
-            result = await client.get_prompt(prompt.name, arguments)
-            if not result.messages:
-                raise RuntimeError(f"MCP prompts/get {prompt.name} returned no messages")
-            print(f"ok    MCP prompts/get {prompt.name}")
+        await _smoke_tools(client, tools)
+        await _smoke_resources(client, resources)
+        await _smoke_prompts(client, prompts)
 
 
 def smoke_portfolio() -> None:

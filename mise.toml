@@ -1,7 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Fail early on a mise older than the one CI pins (keep equal to setup-mise `version:`).
+# Fail early on a mise older than the one CI pins (keep compatible with fmind/.github setup-mise).
 min_version = "2026.11.12"
 
 [settings]
@@ -151,7 +151,7 @@ run = "uv run --locked --extra mcp python -m tests.smoke"
 alias = "t"
 description = "Run the offline pytest suite with branch coverage"
 env.TZ = "UTC"
-# Positive fail_under in pyproject.toml preserves the total and coverage gate.
+# Collect coverage for report:coverage without a global padding floor.
 run = "uv run --locked --extra mcp pytest -q --cov --cov-report="
 
 [tasks.upgrade]
