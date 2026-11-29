@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 
 app = typer.Typer(
     name="fmind",
-    help="Read Médéric Hurier's (Fmind) portfolio and daily news from the terminal. Every command renders "
-    "live documents published by https://www.fmind.dev. Without a command, show the whoami card. "
+    help="Read Médéric Hurier's (Fmind) portfolio and daily news from the terminal. Every command is read-only "
+    "and renders live documents published by https://www.fmind.dev. Without a command, show the whoami card. "
     "Use mcp for the stdio MCP bridge.",
     epilog="Environment: FMIND_PROFILE_URL overrides the origin; NO_COLOR disables ANSI colour. "
     "Exit codes: 0 ok, 1 failure, 2 usage, 130 interrupt. "
@@ -179,7 +179,9 @@ def _emit(
 
         # json.dumps escapes C0 controls but not DEL or C1 (such as CSI); fields the
         # renderer does not validate still reach the terminal, so escape those too.
-        text = json.dumps(payload, ensure_ascii=False, indent=2)
+        compact = not bool(getattr(sys.stdout, "isatty", lambda: False)())
+        separators = (",", ":") if compact else None
+        text = json.dumps(payload, ensure_ascii=False, indent=None if compact else 2, separators=separators)
         _write(CONTROL_PATTERN.sub(lambda match: f"\\u{ord(match.group()):04x}", text) + "\n")
         return
     from fmind import render
@@ -298,7 +300,7 @@ def list_articles(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOptio
     _emit(ctx, lambda: _render().articles(posts, footer=footer), posts, as_json=as_json)
 
 
-@app.command()
+@app.command(epilog="Examples: fmind search agent security  •  fmind search --tag MLOps --limit 5 --json")
 def search(
     ctx: typer.Context,
     # Optional, so filtering by tag alone needs no empty positional argument; several
@@ -323,7 +325,7 @@ def search(
     _emit(ctx, lambda: _render().articles(found, footer=footer), found, as_json=as_json)
 
 
-@app.command()
+@app.command(epilog="Examples: fmind read <slug>  •  fmind read <slug> --raw  •  fmind read <slug> --json")
 def read(
     ctx: typer.Context,
     slug: Annotated[str, typer.Argument(help="Article slug, or enough of it to be unambiguous.")],
@@ -371,7 +373,7 @@ def list_tags(ctx: typer.Context, as_json: JsonOption = False) -> None:
     _emit(ctx, lambda: _render().tags(doc), doc["tags"], as_json=as_json)
 
 
-@app.command("news")
+@app.command("news", epilog="Examples: fmind news --limit 7  •  fmind news agent security --json")
 def list_news(
     ctx: typer.Context,
     query: Annotated[

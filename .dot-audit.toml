@@ -1,2 +1,0 @@
-[waivers]
-"test-ratio:tests/" = "Thin CLI with HTTP redirect, strict JSON, and MCP stdio security boundary tests"

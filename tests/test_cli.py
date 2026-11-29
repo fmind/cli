@@ -467,6 +467,33 @@ def test_json_articles_return_only_the_limit() -> None:
     assert [item["title"] for item in payload] == ["Newer"]
 
 
+def test_json_output_is_compact_on_pipes_and_indented_on_tty(monkeypatch: pytest.MonkeyPatch) -> None:
+    piped = runner.invoke(app, ["--json", "tags"])
+    assert piped.exit_code == 0, piped.output
+    assert len(piped.stdout.splitlines()) == 1
+
+    captured: list[str] = []
+
+    class _Tty:
+        def isatty(self) -> bool:
+            return True
+
+        def write(self, text: str) -> int:
+            captured.append(text)
+            return len(text)
+
+        def flush(self) -> None:
+            pass
+
+    monkeypatch.setattr(sys, "stdout", _Tty())
+    with pytest.raises(SystemExit) as exited:
+        app(["--json", "tags"], standalone_mode=True)
+    assert exited.value.code == 0
+    tty_out = "".join(captured)
+    assert len(tty_out.splitlines()) > 1
+    assert json.loads(tty_out) == json.loads(piped.stdout)
+
+
 def test_version_exits_before_any_fetch() -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0

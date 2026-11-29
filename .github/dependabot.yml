@@ -5,8 +5,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    # `/` covers .github/workflows only; local composite actions need their own entry.
-    directories: ["/", "/.github/actions/*"]
+    directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
