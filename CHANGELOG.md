@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.0.5] - 2026-12-07
+
+### 🐛 Bug Fixes
+
+- _(mcp)_ Keep `HTTP_PROXY`/`HTTPS_PROXY` resolution active in `fmind mcp`, reject cookies before redirects build follow-up requests, close unread redirect bodies without draining, and forward raw byte `Location` headers safely
+- _(cli)_ Emit compact single-line `--json` on pipes while keeping indented output on TTYs, and add usage examples to `search`, `read`, and `news` help
+- _(render)_ Shell-quote remote article slugs and tag names in printed `fmind read` and `fmind search --tag` hints
+
 ## [3.0.4] - 2026-11-22
 
 ### 📚 Documentation
