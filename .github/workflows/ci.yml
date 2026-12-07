@@ -34,9 +34,7 @@ jobs:
         with:
           persist-credentials: false # no step pushes back to the repository
       - name: Set up mise tools
-        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
-        with:
-          version: "2026.12.3"
+        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
       - name: Run canonical gate
         run: mise run all
       - name: Verify no changes
@@ -59,9 +57,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
         with:
-          version: "2026.12.3"
           tools: aqua:astral-sh/uv
       # The gate runs on the pinned interpreter; this proves the `requires-python` range
       # the published wheel advertises, from its floor to the newest release.
@@ -82,9 +79,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
         with:
-          version: "2026.12.3"
           tools: aqua:astral-sh/uv
       # The published wheel promises these floors; the lockfile only proves the latest
       # versions. Isolate resolution without building sdists and check malware advisories.
@@ -110,9 +106,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up pinned runtime tools
-        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
         with:
-          version: "2026.12.3"
           tools: aqua:astral-sh/uv python
       - name: Verify live website compatibility
         run: mise run smoke
