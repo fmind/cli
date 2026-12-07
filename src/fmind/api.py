@@ -65,6 +65,7 @@ __all__ = [
     "load_news",
     "load_profile",
     "origin_url",
+    "parse_profile",
     "user_agent",
 ]
 
@@ -364,8 +365,8 @@ def _parse_json(payload: bytes, shape: object, name: str) -> dict[str, Any]:
     return document
 
 
-def _parse_profile(payload: bytes) -> Profile:
-    """Decode the portfolio document behind every section command."""
+def parse_profile(payload: bytes) -> Profile:
+    """Decode and validate the portfolio document behind every section command."""
     document = _parse_json(payload, PROFILE_SHAPE, "profile")
     links = document["thesis"].get("links")
     if links is not None:
@@ -392,7 +393,7 @@ def _parse_markdown(payload: bytes) -> str:
 
 def load_profile() -> Profile:
     """Return the portfolio document behind every section command."""
-    return _parse_profile(_download(_profile_url()))
+    return parse_profile(_download(_profile_url()))
 
 
 def load_news() -> NewsArchive:

@@ -4,19 +4,19 @@ Thin Python CLI (`typer`, `rich`; optional `mcp` extra) rendering live data from
 
 ## Principles
 
-- **Single live origin**: Fetch `/api/profile`, `/api/news`, and `/articles/<slug>.md` live (`Cache-Control: no-cache`, no cache or `--refresh`), rooted at `FMIND_PROFILE_URL`. `PROFILE_SHAPE` and `NEWS_SHAPE` check only rendered keys; newly consumed fields must be live (`mise run smoke`) before release.
+- **Single live origin**: Fetch profile, news, and Markdown articles live (`Cache-Control: no-cache`, no cache or `--refresh`), rooted at `FMIND_PROFILE_URL`. Validate only rendered keys so new website fields pass through; newly consumed fields must be live (`mise run smoke`) before release.
 - **Minimal dependencies**: Keep only `typer` and `rich` in base dependencies; only `fmind.mcp` imports `mcp`, `mcp_types`, or `httpx2` at module level (Ruff `TID253`). Raise lower bounds when `--resolution lowest-direct` fails.
-- **Strict boundary validation**: Validate slugs, block unsafe redirects (no credentials, HTTPS downgrade, auth/cookie forwarding, or body drains), close `HTTPError` responses, enforce `15s` / `8 MiB` limits, parse strict JSON (bounded depth, finite numbers, no control/bidi characters), and use synthetic test fixtures only.
-- **Stable CLI and terminal output**: Raise `FmindError` for one-line `fmind: ...` stderr errors (exit `1`, usage `2`, `SIGINT` `130`, `BrokenPipeError` `1` quietly; no tracebacks). Keep commands aligned with API sections (`fmind` runs `whoami`; `--json` works before or after commands and overrides `read --raw`), flush stdout, page `read` only on capable TTYs, avoid Rich `Padding`, and keep URLs unwrapped.
-- **Stateless MCP bridge**: Keep stdio stdout protocol-only, forward remote tools/resources/prompts without caching, support POST-only upstream (`405` on GET/HEAD), cap redirects (`3`) and exchanges (`15s` / `8 MiB`), and propagate cancellation.
+- **Strict boundary validation**: Validate slugs, block unsafe redirects (no credentials, HTTPS downgrade, auth/cookie forwarding, or body drains), close HTTP error responses, bound requests to `15s` / `8 MiB`, parse strict JSON (bounded depth, finite numbers, no control/bidi characters), and use synthetic test fixtures only.
+- **Stable CLI and terminal output**: Raise `FmindError` for one-line `fmind: ...` stderr errors (exit `1`, usage `2`, `SIGINT` `130`, `BrokenPipeError` `1` quietly; no tracebacks). Keep commands aligned with API sections (`fmind` runs `whoami`; `--json` works before or after commands and overrides `read --raw`), flush stdout, page `read` only on capable TTYs, avoid Rich `Padding`, quote shell hints, and keep URLs unwrapped.
+- **Stateless MCP bridge**: Keep stdio stdout protocol-only, forward remote tools/resources/prompts without caching or cookies, support POST-only upstream (`405` on GET/HEAD), respect environment proxies, cap redirects (`3`) without draining redirect bodies, enforce the exchange bounds, and propagate cancellation.
 
 ## Commands
 
 - **Install**: `mise run install`
-- **Focused test**: `uv run --locked pytest -q tests/<file>.py`
+- **Focused test**: `TZ=UTC uv run --locked --extra mcp pytest -q tests/<file>.py`
 - **Format**: `mise run format`
-- **Full gate**: `mise run all` (read-only offline checks, tests, build; list all via `mise tasks`).
-- **Live smoke & releases**: `mise run smoke` (`tests/smoke.py`, kept out of offline CI); releases follow [release](.agents/skills/release/SKILL.md) with hand-curated `CHANGELOG.md`.
+- **Full gate**: `mise run all` (checks, tests, build, isolated wheel smoke; list all via `mise tasks`).
+- **Live smoke & releases**: `mise run smoke` (`tests/smoke.py`, kept out of PR CI); releases follow [release](.agents/skills/release/SKILL.md) with hand-curated `CHANGELOG.md`.
 
 ## Layout
 

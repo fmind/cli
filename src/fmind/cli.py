@@ -3,7 +3,7 @@
 import os
 import sys
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from rich.pager import Pager
@@ -94,7 +94,7 @@ class _SystemPager(Pager):
         environment = {**os.environ, "LESS": os.environ.get("LESS", "FRX")}
         message = "could not display the article with PAGER; check PAGER or use PAGER=cat"
         try:
-            process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment)  # noqa: S603
+            process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment)
         except OSError as error:
             raise FmindError(message) from error
         # Like the standard library's pager: Ctrl-C belongs to the pager. subprocess.run
@@ -165,7 +165,7 @@ def _write(text: str) -> None:
 
 def _emit(
     ctx: typer.Context,
-    body: Callable[[], RenderableType],
+    body: Callable[[Any], RenderableType],
     payload: object,
     *,
     as_json: bool,
@@ -190,7 +190,7 @@ def _emit(
     out = _console(ctx)
     # Trim on terminals too: forced colour (--color, FORCE_COLOR) makes Rich treat a
     # pipe or file as a terminal, and line-end padding is invisible on a real one.
-    trimmed = render.Trimmed(body())
+    trimmed = render.Trimmed(body(render))
     command = _pager_command() if page and out.is_terminal else None
     if command is None:
         out.print(trimmed, crop=False)
@@ -208,37 +208,31 @@ def whoami(ctx: typer.Context, as_json: JsonOption = False) -> None:
     doc = _doc()
     _emit(
         ctx,
-        lambda: _render().whoami(doc),
+        lambda render: render.whoami(doc),
         {"metadata": doc["metadata"], "experience": doc["experience"][:1], "services": doc["services"]},
         as_json=as_json,
     )
-
-
-def _render():
-    from fmind import render
-
-    return render
 
 
 @app.command()
 def about(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The biography, as published on the site."""
     doc = _doc()
-    _emit(ctx, lambda: _render().about(doc), doc["biography"], as_json=as_json)
+    _emit(ctx, lambda render: render.about(doc), doc["biography"], as_json=as_json)
 
 
 @app.command()
 def skills(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Core expertise, as published on the site."""
     doc = _doc()
-    _emit(ctx, lambda: _render().skills(doc), doc["expertise"], as_json=as_json)
+    _emit(ctx, lambda render: render.skills(doc), doc["expertise"], as_json=as_json)
 
 
 @app.command()
 def experiences(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Engagements in the order published by the website."""
     doc = _doc()
-    _emit(ctx, lambda: _render().experiences(doc), doc["experience"], as_json=as_json)
+    _emit(ctx, lambda render: render.experiences(doc), doc["experience"], as_json=as_json)
 
 
 @app.command()
@@ -249,7 +243,7 @@ def certifications(ctx: typer.Context, as_json: JsonOption = False) -> None:
     # spells it; `--json` and jq narrow the list better than a flag could.
     _emit(
         ctx,
-        lambda: _render().certifications(doc),
+        lambda render: render.certifications(doc),
         {"certifications": doc["certifications"], "thesis": doc["thesis"], "specializations": doc["specializations"]},
         as_json=as_json,
     )
@@ -259,14 +253,14 @@ def certifications(ctx: typer.Context, as_json: JsonOption = False) -> None:
 def community(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Ambassador and advisory roles."""
     doc = _doc()
-    _emit(ctx, lambda: _render().community(doc), doc["leadership"], as_json=as_json)
+    _emit(ctx, lambda render: render.community(doc), doc["leadership"], as_json=as_json)
 
 
 @app.command()
 def papers(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The doctorate and the peer-reviewed publications, with their code."""
     doc = _doc()
-    _emit(ctx, lambda: _render().papers(doc), {"thesis": doc["thesis"], "papers": doc["papers"]}, as_json=as_json)
+    _emit(ctx, lambda render: render.papers(doc), {"thesis": doc["thesis"], "papers": doc["papers"]}, as_json=as_json)
 
 
 @app.command()
@@ -277,14 +271,14 @@ def projects(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOption = F
         "open_source": doc["open_source"][:limit],
         "youtube_series": doc["youtube_series"][:limit],
     }
-    _emit(ctx, lambda: _render().projects(payload), payload, as_json=as_json)
+    _emit(ctx, lambda render: render.projects(payload), payload, as_json=as_json)
 
 
 @app.command()
 def sites(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Interactive tools published alongside the writing."""
     doc = _doc()
-    _emit(ctx, lambda: _render().sites(doc), doc["site_pages"], as_json=as_json)
+    _emit(ctx, lambda render: render.sites(doc), doc["site_pages"], as_json=as_json)
 
 
 # Named for the command it is, not for the function: `articles` is the selection
@@ -297,7 +291,7 @@ def list_articles(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOptio
     doc = _doc()
     posts = articles.latest(doc["articles"], limit=limit)
     footer = f"{len(doc['articles'])} published · {doc['metadata']['site_url'].rstrip('/')}/articles/"
-    _emit(ctx, lambda: _render().articles(posts, footer=footer), posts, as_json=as_json)
+    _emit(ctx, lambda render: render.articles(posts, footer=footer), posts, as_json=as_json)
 
 
 @app.command(epilog="Examples: fmind search agent security  •  fmind search --tag MLOps --limit 5 --json")
@@ -322,7 +316,7 @@ def search(
             raise _fail(f"unknown tag {tag!r}; choose one of: {', '.join(names)}")
     found = articles.search(doc["articles"], " ".join(query or []), tag=tag, limit=limit)
     footer = f"{len(found)} shown · {len(doc['articles'])} published · fmind read <slug> opens one"
-    _emit(ctx, lambda: _render().articles(found, footer=footer), found, as_json=as_json)
+    _emit(ctx, lambda render: render.articles(found, footer=footer), found, as_json=as_json)
 
 
 @app.command(epilog="Examples: fmind read <slug>  •  fmind read <slug> --raw  •  fmind read <slug> --json")
@@ -363,14 +357,14 @@ def read(
         return
     # The fetched article wins over any same-named field in the index entry.
     payload = {**(post or {}), "slug": resolved, "markdown": markdown}
-    _emit(ctx, lambda: _render().article_body(markdown), payload, as_json=as_json, page=True)
+    _emit(ctx, lambda render: render.article_body(markdown), payload, as_json=as_json, page=True)
 
 
 @app.command("tags")
 def list_tags(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The article tags that search --tag accepts."""
     doc = _doc()
-    _emit(ctx, lambda: _render().tags(doc), doc["tags"], as_json=as_json)
+    _emit(ctx, lambda render: render.tags(doc), doc["tags"], as_json=as_json)
 
 
 @app.command("news", epilog="Examples: fmind news --limit 7  •  fmind news agent security --json")
@@ -399,14 +393,14 @@ def list_news(
     count = limit if limit is not None else (10 if terms.strip() else 1)
     found = news.search(archive["editions"], terms, limit=count)
     footer = f"{len(found)} shown · {len(archive['editions'])} editions · {archive['url']}"
-    _emit(ctx, lambda: _render().news(found, footer=footer), found, as_json=as_json)
+    _emit(ctx, lambda render: render.news(found, footer=footer), found, as_json=as_json)
 
 
 @app.command()
 def hire(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """What can be booked right now."""
     doc = _doc()
-    _emit(ctx, lambda: _render().hire(doc), doc["services"], as_json=as_json)
+    _emit(ctx, lambda render: render.hire(doc), doc["services"], as_json=as_json)
 
 
 @app.command()

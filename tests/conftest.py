@@ -207,7 +207,22 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("urllib.request.urlopen", denied)
     if importlib.util.find_spec("httpx2") is not None:
         monkeypatch.setattr("httpx2.AsyncHTTPTransport.handle_async_request", denied)
-    for var in ("FMIND_PROFILE_URL", "COLUMNS", "NO_COLOR", "FORCE_COLOR", "PAGER", "LESS"):
+    for var in (
+        "FMIND_PROFILE_URL",
+        "COLUMNS",
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "PAGER",
+        "LESS",
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ):
         monkeypatch.delenv(var, raising=False)
 
 

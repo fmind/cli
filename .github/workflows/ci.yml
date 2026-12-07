@@ -4,23 +4,30 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 6 * * *"
   workflow_call: # CD runs these jobs on the tagged commit before publishing
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 defaults:
   run:
     shell: bash
 concurrency:
   # A literal prefix: when CD calls this workflow, github.workflow names the caller,
   # and sharing its group would cancel or block the release run.
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  group: ci-${{ github.event_name == 'schedule' && 'smoke' || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') && github.event_name != 'schedule' }}
+env:
+  MISE_LOCKED: "1"
+  UV_LOCKED: "1"
 jobs:
   gate:
     name: Canonical gate
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,25 +35,19 @@ jobs:
           persist-credentials: false # no step pushes back to the repository
       - name: Set up mise tools
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+        with:
+          version: "2026.12.3"
       - name: Run canonical gate
         run: mise run all
-      - name: Smoke-test base wheel without mcp extra
-        run: |
-          uv run --isolated --no-project --with dist/*.whl fmind --version
-          uv run --isolated --no-project --with dist/*.whl fmind --help >/dev/null
-          if uv run --isolated --no-project --with dist/*.whl fmind mcp >/dev/null 2>&1; then
-            echo "Expected fmind mcp to fail without the optional mcp extra" >&2
-            exit 1
-          fi
       - name: Verify no changes
-        run: |
-          status="$(git status --porcelain)"
-          printf '%s\n' "$status"
-          test -z "$status"
+        run: git status --short && [ -z "$(git status --porcelain)" ]
   compat:
     name: Python ${{ matrix.python }}
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +61,7 @@ jobs:
       - name: Set up uv
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: "2026.12.3"
           tools: aqua:astral-sh/uv
       # The gate runs on the pinned interpreter; this proves the `requires-python` range
       # the published wheel advertises, from its floor to the newest release.
@@ -69,8 +71,11 @@ jobs:
         run: uv run --locked --all-groups --all-extras --python "$PYTHON_VERSION" pytest
   lowest:
     name: Lowest direct dependencies
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,8 +84,35 @@ jobs:
       - name: Set up uv
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: "2026.12.3"
           tools: aqua:astral-sh/uv
       # The published wheel promises these floors; the lockfile only proves the latest
-      # versions. Re-resolving rewrites uv.lock on this throwaway runner only.
+      # versions. Isolate resolution without building sdists and check malware advisories.
       - name: Run the test suite at the declared lower bounds
-        run: uv run --resolution lowest-direct --all-groups --all-extras --python 3.14 pytest
+        env:
+          UV_LOCKED: "0"
+          UV_MALWARE_CHECK: "1"
+        run: >-
+          uv run --isolated --no-build --resolution lowest-direct --no-dev --all-extras
+          --with 'pytest>=9.2.0' --with 'pytest-randomly>=5.1.0' --with 'pytest-socket>=0.8.1'
+          --with 'pytest-timeout>=2.4.0' --with 'markdown-it-py>=4.0'
+          --preview-features malware-check --python 3.14 pytest
+  smoke:
+    name: Live API and MCP
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned runtime tools
+        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+        with:
+          version: "2026.12.3"
+          tools: aqua:astral-sh/uv python
+      - name: Verify live website compatibility
+        run: mise run smoke

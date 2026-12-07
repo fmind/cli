@@ -2,6 +2,7 @@
 
 import errno
 import os
+import shlex
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
@@ -218,6 +219,12 @@ def projects(doc: ProjectsPayload) -> RenderableType:
     return _listing(blocks, "no project published")
 
 
+def _shell_arg(value: str, *, positional: bool = False) -> str:
+    """Quote a remote value for a copy-pasteable shell hint."""
+    quoted = shlex.quote(value)
+    return f"-- {quoted}" if positional and value.startswith("-") else quoted
+
+
 def articles(posts: Sequence[Article], *, footer: str = "") -> RenderableType:
     """A list of articles, one block each, with `fmind read` slugs kept visible."""
     blocks: list[RenderableType] = []
@@ -226,7 +233,7 @@ def articles(posts: Sequence[Article], *, footer: str = "") -> RenderableType:
         head.append(f"  {post['reading_minutes']} min")
         head.append(f"  {'  '.join(post['tags'])}")
         body = Text("fmind read ")
-        body.append(post["slug"], style="bold")
+        body.append(_shell_arg(post["slug"], positional=True), style="bold")
         blocks.append(_entry(head, Text(post["title"], style="bold"), body))
     if not blocks:
         return Text("no article matches")
@@ -241,7 +248,7 @@ def tags(doc: Profile) -> RenderableType:
     for tag in doc["tags"]:
         count = counts[tag["name"].lower()]
         hint = Text(f"{count} article{'' if count == 1 else 's'} · fmind search --tag ")
-        hint.append(tag["name"], style="bold")
+        hint.append(_shell_arg(tag["name"]), style="bold")
         blocks.append(_entry(Text(tag["name"], style=ACCENT), Text(tag["description"]), hint))
     return _listing(blocks, "no tag published")
 

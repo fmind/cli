@@ -1,43 +1,21 @@
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 name: Security
-# Push CI scans only the working tree, so a secret committed earlier and later
-# removed would never be seen again. This is the full-history counterpart: same
-# pinned scanners, whole history, no report to parse — a finding fails the job.
+# Push CI scans only the working tree; this weekly scan audits full Git history,
+# locked dependencies, and workflows online via the shared fmind/.github workflow.
 on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
-permissions:
-  contents: read
-defaults:
-  run:
-    shell: bash
+permissions: {}
 concurrency:
-  group: security-${{ github.ref }}
+  group: security
   cancel-in-progress: true
 jobs:
   scan:
     name: Full-history and dependency scan
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false # the scanner only reads the checkout
-      - name: Set up security scanners
-        uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
-        with:
-          tools: aqua:astral-sh/uv betterleaks jactionlint shellcheck
-      - name: Scan complete Git history
-        run: mise run check:leaks:full
-      - name: Audit locked dependencies
-        # Each scan is independent: a failed scan must not skip the remaining checks.
-        if: ${{ !cancelled() }}
-        run: mise run check:network
-      - name: Audit workflows online
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: mise run check:actions:online
+    uses: fmind/.github/.github/workflows/mise-security.yml@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
+    permissions:
+      contents: read
+    with:
+      mise-version: "2026.12.3"
+      tools: aqua:astral-sh/uv betterleaks jactionlint shellcheck

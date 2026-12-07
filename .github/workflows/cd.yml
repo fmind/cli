@@ -4,14 +4,16 @@ on:
   push:
     tags:
       - "v*"
-permissions:
-  contents: read
+permissions: {}
 defaults:
   run:
     shell: bash
 concurrency:
   group: cd-${{ github.ref }}
   cancel-in-progress: false
+env:
+  MISE_LOCKED: "1"
+  UV_LOCKED: "1"
 jobs:
   ci:
     name: CI
@@ -37,6 +39,7 @@ jobs:
       - name: Set up pinned build tools
         uses: fmind/.github/actions/setup-mise@14333076f41b81cbd784d076f68983ed24c1f884 # v1.1.0
         with:
+          version: "2026.12.3"
           tools: aqua:astral-sh/uv python
           cache: false
       - name: Verify release version and changelog
@@ -51,8 +54,6 @@ jobs:
             echo "CHANGELOG.md must contain a non-empty ## [$version] section" >&2
             exit 1
           fi
-      - name: Verify live website commands
-        run: mise run smoke
       - name: Build distributions
         run: mise run build
       - name: Record distribution hashes

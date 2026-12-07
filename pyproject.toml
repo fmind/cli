@@ -1,3 +1,4 @@
+# :schema https://json.schemastore.org/pyproject.json
 # Docs: https://packaging.python.org/en/latest/specifications/pyproject-toml/
 [project]
 name = "fmind"
@@ -42,16 +43,20 @@ dev = [
   "markdown-it-py>=4.0",
   "pytest>=9.2.0",
   "pytest-cov>=7.1.0",
+  "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
   "ruff>=0.17.5",
-  "ty>=0.0.107,<0.1",
+  "ty>=1.1.0",
   "validate-pyproject>=0.27",
 ]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv]
+no-build = true
 
 [tool.ruff]
 line-length = 120
@@ -64,42 +69,65 @@ line-ending = "lf"
 [tool.ruff.lint]
 select = [
   "A",
+  "ANN",
   "ARG",
   "ASYNC",
   "B",
   "BLE",
   "C4",
   "C90",
+  "COM818", # accidental trailing comma creating a 1-tuple (formatter-safe subset of COM)
   "DTZ",
   "E",
   "ERA",
   "F",
   "FURB",
+  "G",
   "I",
+  "ICN",
   "ISC",
   "LOG",
   "N",
   "PERF",
   "PGH",
   "PIE",
+  "PLC",
   "PLE",
-  "PLR0912",
-  "PLR0915",
+  "PLR",
   "PLW",
   "PT",
   "PTH",
-  "Q",
+  "PYI",
   "RET",
   "RSE",
   "RUF",
   "S",
   "SIM",
   "SLF",
+  "SLOT",
   "T10",
   "T20",
   "TID",
+  "TRY002", # avoid raising vanilla Exception
+  "TRY201", # bare raise inside except
+  "TRY203", # remove useless try/except that only re-raises
+  "TRY400", # prefer logger.exception inside except
+  "TRY401", # avoid repeating the exception object in logger.exception
   "UP",
   "W",
+  "YTT",
+]
+ignore = [
+  "ANN401", # allow explicit Any at dynamic and wire boundaries
+  "E501", # line length allowed for long URLs and templates
+  "PLC0415", # allow lazy local imports inside CLI commands and helpers
+  "PLR0911", # allow flat guard-clause early returns
+  "PLR0913", # allow explicit keyword parameters without wrapper objects
+  "PLR0917", # allow positional arguments when natural
+  "PLR2004", # allow literal thresholds, exit codes, and HTTP status codes
+  "PLW0108", # unnecessary-lambda: style outside Ruff's default set
+  "PLW2901", # redefined-loop-name: deliberate rebinding
+  "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
 ]
 
 [tool.ruff.lint.mccabe]
@@ -109,15 +137,26 @@ max-complexity = 12
 # Portfolio commands run without the optional `mcp` extra; only the bridge loads it.
 banned-module-level-imports = ["fmind.mcp", "httpx2", "mcp", "mcp_types"]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest.mock.MagicMock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced MagicMock."
+"unittest.mock.Mock".msg = "Use create_autospec(..., spec_set=True) or a typed fake instead of un-specced Mock."
+
 [tool.ruff.lint.per-file-ignores]
 "src/fmind/mcp.py" = ["TID253"] # the bridge is the extra's only importer
-"tests/**" = ["PLR0915", "S101", "SLF001", "T201", "TID253"] # tests assert, inspect internals, and install extras
+"tests/**" = ["ANN", "PLR0915", "S101", "S607", "T201", "TID253"] # tests assert, run subprocesses, and install extras
 
 [tool.deptry]
 known_first_party = ["fmind"]
 
+# Fix diagnostics at their source; never add blanket [tool.ty.rules] ignores.
+[tool.ty.analysis]
+return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
+
 [tool.ty.rules]
 blanket-ignore-comment = "error"
+disjoint-cast = "error"
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
 unused-ignore-comment = "error"
 unused-type-ignore-comment = "error"
 

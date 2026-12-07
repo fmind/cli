@@ -39,7 +39,7 @@ def test_search_matches_title_summary_slug_and_tags(document: Profile) -> None:
     assert [a["slug"] for a in articles.search(posts, "DELTATAG")] == ["gamma-slug"], "matches tags case-insensitively"
 
 
-def test_search_ands_its_terms(document: Profile) -> None:
+def test_search_matches_all_terms(document: Profile) -> None:
     posts = document["articles"]
     assert articles.search(posts, "newer agent"), "both terms are present on the same article"
     assert articles.search(posts, "newer llm") == [], "a second term must narrow, not widen"

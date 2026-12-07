@@ -2,13 +2,15 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 # Fail early on a mise older than the one CI pins (keep compatible with fmind/.github setup-mise).
-min_version = "2026.11.12"
+min_version = "2026.12.3"
 
 [settings]
-locked = true
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 minimum_release_age = "0d"
+
+[tool_config]
+locked = true
 
 [settings.task]
 run_auto_install = false
@@ -29,8 +31,8 @@ shellcheck = "0.11.0"
 
 [tasks.all]
 alias = "a"
-description = "Check, test, and build without rewriting source files — the single gate shared by hooks and CI"
-run = ["mise run check", "mise run test", "mise run build"]
+description = "Check, test, build, and smoke-test the wheel without rewriting source files"
+run = ["mise run check", "mise run test", "mise run build", "mise run test:wheel"]
 
 [tasks.build]
 alias = "b"
@@ -82,6 +84,10 @@ description = "Scan working-tree files, including untracked files, for leaked se
 # betterleaks 1.10+ loads .betterleaks.toml only when named explicitly.
 run = "betterleaks dir . --config .betterleaks.toml --redact=100 --verbose --no-banner"
 
+[tasks."check:leaks:staged"]
+description = "Scan staged Git changes for leaked secrets"
+run = "betterleaks git --staged --config .betterleaks.toml --redact=100 --verbose --no-banner"
+
 [tasks."check:leaks:full"]
 description = "Scan the complete Git history for leaked secrets (weekly in security.yml; needs a full clone)"
 run = "betterleaks git --config .betterleaks.toml --redact=100 --verbose --no-banner"
@@ -92,8 +98,9 @@ description = "Lint Python sources and tests (ruff)"
 run = "uv run --locked --extra mcp ruff check src tests"
 
 [tasks."check:tasks"]
-description = "Validate the mise task graph and Lefthook configuration"
-run = ["mise tasks validate", "lefthook validate"]
+description = "Validate repository task, lockfile, and Git hook definitions"
+env = { MISE_LOCKED_SCOPES = "project" }
+run = ["mise tasks validate", "mise lock --check", "lefthook validate"]
 
 [tasks."check:types"]
 alias = "ct"
@@ -108,7 +115,7 @@ run = "uv audit --preview-features audit-command --locked"
 [tasks.clean]
 alias = "n"
 description = "Remove build artifacts, caches, and coverage files"
-run = "rm -rf .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* dist"
+run = "rm -rf .cache .pytest_cache .ruff_cache .ty_cache .coverage .coverage.* dist"
 
 [tasks.format]
 alias = "f"
@@ -149,10 +156,37 @@ run = "uv run --locked --extra mcp python -m tests.smoke"
 
 [tasks.test]
 alias = "t"
-description = "Run the offline pytest suite with branch coverage"
+description = "Run the offline pytest suite with branch coverage and a visible randomly seed"
 env.TZ = "UTC"
-# Collect coverage for report:coverage without a global padding floor.
-run = "uv run --locked --extra mcp pytest -q --cov --cov-report="
+# Keep the pytest header (prints --randomly-seed for flake replay) without a coverage padding floor.
+run = "uv run --locked --extra mcp pytest --cov --cov-report="
+
+[tasks."test:wheel"]
+description = "Install the built wheel with locked hashes in an isolated venv and verify the base CLI"
+run = '''
+#!/usr/bin/env python3
+from pathlib import Path
+import subprocess, sys, tempfile
+
+wheels = sorted(Path("dist").glob("*.whl"))
+if len(wheels) != 1:
+    sys.exit(f"Expected 1 wheel in dist/, found {len(wheels)}")
+wheel = wheels[0].resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    tmp_path = Path(tmp)
+    reqs = tmp_path / "requirements.txt"
+    venv = tmp_path / "venv"
+    fmind_bin = venv / ("Scripts/fmind.exe" if sys.platform == "win32" else "bin/fmind")
+    subprocess.run(["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--quiet", "-o", str(reqs)], check=True)
+    subprocess.run(["uv", "venv", "--quiet", str(venv)], check=True)
+    subprocess.run(["uv", "pip", "sync", "--quiet", "--python", str(venv), "--require-hashes", "--no-build", str(reqs)], check=True)
+    subprocess.run(["uv", "pip", "install", "--quiet", "--python", str(venv), "--no-deps", str(wheel)], check=True)
+    subprocess.run([str(fmind_bin), "--version"], cwd=tmp_path, check=True)
+    subprocess.run([str(fmind_bin), "--help"], cwd=tmp_path, stdout=subprocess.DEVNULL, check=True)
+    mcp = subprocess.run([str(fmind_bin), "mcp"], cwd=tmp_path, capture_output=True, text=True)
+    if mcp.returncode != 1 or "MCP support is not installed" not in mcp.stderr:
+        sys.exit(f"Expected base wheel `fmind mcp` to fail with missing-extra message (exit {mcp.returncode}): {mcp.stderr}")
+'''
 
 [tasks.upgrade]
 alias = "u"

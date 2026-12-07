@@ -1,10 +1,9 @@
-"""Pure Rich rendering: OSC 8 link guard, empty states, ANSI slots, and console flags."""
+"""Pure Rich rendering: OSC 8 link guard, shell-quoted hints, empty states, ANSI slots, and console flags."""
 
 import re
 from typing import Any
 
 import pytest
-from rich.style import Style
 
 from fmind import render
 from fmind.api import Profile
@@ -18,11 +17,11 @@ def _captured(renderable: Any, *, color: bool = False) -> str:
 
 
 @pytest.mark.parametrize("url", ["https://example.test/a", "http://127.0.0.1:8080/x", "mailto:alex@example.test"])
-def test_link_attaches_osc8_for_safe_schemes(url: str) -> None:
-    text = render._link(url)
-    assert isinstance(text.style, Style)
-    assert text.style.underline
-    assert text.style.link == url
+def test_link_attaches_osc8_for_safe_schemes(document: Profile, url: str) -> None:
+    document["services"] = [{**document["services"][0], "cta_url": url}]
+    rendered = _captured(render.hire(document), color=True)
+    assert "\x1b]8;id=" in rendered
+    assert f";{url}\x1b\\" in rendered
 
 
 @pytest.mark.parametrize(
@@ -40,9 +39,29 @@ def test_link_attaches_osc8_for_safe_schemes(url: str) -> None:
         "https://example.test/café",
     ],
 )
-def test_link_omits_osc8_for_unsafe_or_whitespace_urls(url: str) -> None:
-    text = render._link(url)
-    assert text.style == "underline"
+def test_link_omits_osc8_for_unsafe_or_whitespace_urls(document: Profile, url: str) -> None:
+    document["services"] = [{**document["services"][0], "cta_url": url}]
+    rendered = _captured(render.hire(document), color=True)
+    assert "\x1b]8;id=" not in rendered
+    assert "\x1b[4m" in rendered
+
+
+def test_shell_hints_quote_special_and_dash_prefixed_values(document: Profile) -> None:
+    document["articles"] = [
+        {**document["articles"][0], "slug": "--draft"},
+        {**document["articles"][1], "slug": "odd;slug"},
+    ]
+    articles_out = _captured(render.articles(document["articles"]))
+    assert "fmind read -- --draft\n" in articles_out
+    assert "fmind read 'odd;slug'\n" in articles_out
+
+    document["tags"] = [
+        {"name": "Agent", "description": "d"},
+        {"name": "AI & ML", "description": "d"},
+    ]
+    tags_out = _captured(render.tags(document))
+    assert "fmind search --tag Agent\n" in tags_out
+    assert "fmind search --tag 'AI & ML'\n" in tags_out
 
 
 def test_about_renders_markdown_and_empty_state(document: Profile) -> None:
@@ -99,12 +118,14 @@ def test_console_respects_no_color_and_explicit_overrides(monkeypatch: pytest.Mo
     ],
 )
 def test_no_color_suppresses_sgr_and_osc8_under_force_color(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], color: bool | None
+    monkeypatch: pytest.MonkeyPatch, document: Profile, env: dict[str, str], color: bool | None
 ) -> None:
     for key, value in env.items():
         monkeypatch.setenv(key, value)
+    document["services"] = [{**document["services"][0], "cta_url": "https://example.test/docs"}]
     out = render.console(color=color)
     assert out.color_system is None
     with out.capture() as captured:
-        out.print(render.Trimmed(render._link("https://example.test/docs")), crop=False)
-    assert captured.get() == "https://example.test/docs\n"
+        out.print(render.Trimmed(render.hire(document)), crop=False)
+    assert "\x1b" not in captured.get()
+    assert "https://example.test/docs\n" in captured.get()

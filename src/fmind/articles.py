@@ -29,7 +29,7 @@ def _matches(article: Article, terms: Sequence[str]) -> bool:
 def search(articles: Sequence[Article], query: str, *, tag: str | None = None, limit: int = 10) -> list[Article]:
     """Return newest-first articles whose text contains every term of `query`.
 
-    Terms are ANDed so that adding a word narrows the result, and `tag` further
+    All terms must match so adding a word narrows the result, and `tag` further
     restricts to one of the site's own tags. Both comparisons are case-insensitive.
     """
     terms = query.lower().split()

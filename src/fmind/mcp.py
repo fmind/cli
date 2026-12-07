@@ -2,9 +2,10 @@
 
 import asyncio
 import contextlib
+import http.cookiejar
 import logging
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import mcp_types as types
@@ -17,6 +18,8 @@ from mcp.shared.exceptions import MCPError
 
 from fmind import __version__
 from fmind.api import MAX_BYTES, TIMEOUT_SECONDS, FmindError, origin_url, user_agent
+
+__all__ = ["create_bridge", "http_client", "serve"]
 
 
 class _ResponseError(httpx2.StreamError):
@@ -50,8 +53,17 @@ class _BoundedStream(httpx2.AsyncByteStream):
         await self.stream.aclose()
 
 
-class _BoundedTransport(httpx2.AsyncHTTPTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+class _BoundedClient(httpx2.AsyncClient):
+    """Bound every MCP HTTP exchange while keeping env-proxy resolution enabled."""
+
+    async def send(
+        self,
+        request: httpx2.Request,
+        *,
+        stream: bool = False,
+        auth: Any = httpx2.USE_CLIENT_DEFAULT,
+        follow_redirects: Any = httpx2.USE_CLIENT_DEFAULT,
+    ) -> httpx2.Response:
         # HTTPX read timeouts restart for every chunk. A legacy MCP server may
         # ignore cancellation, so bound the entire HTTP exchange independently.
         # Failures become gateway statuses: the SDK answers those with one
@@ -59,19 +71,54 @@ class _BoundedTransport(httpx2.AsyncHTTPTransport):
         deadline = asyncio.get_running_loop().time() + TIMEOUT_SECONDS
         try:
             async with asyncio.timeout_at(deadline):
-                response = await super().handle_async_request(request)
+                response = await super().send(
+                    request,
+                    stream=True,
+                    auth=auth,
+                    follow_redirects=follow_redirects,
+                )
         except TimeoutError:
             return httpx2.Response(504, request=request)
         except httpx2.TransportError:
             return httpx2.Response(502, request=request)
+        if response.has_redirect_location:
+            # Close unread redirect bodies so stream_within_origin never drains
+            # unbounded data or raises an uncaught StreamError into the task group.
+            await response.aclose()
+            location = [(k, v) for k, v in response.headers.raw if k.lower() == b"location"]
+            redirect = httpx2.Response(
+                response.status_code,
+                headers=location,
+                content=b"",
+                request=request,
+            )
+            redirect.next_request = response.next_request
+            return redirect
         if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
             # The client asks for identity, so a compressed body is a broken upstream.
             await response.aclose()
             return httpx2.Response(502, request=request)
-        if not isinstance(response.stream, httpx2.AsyncByteStream):
-            raise FmindError("the remote MCP transport returned an invalid stream")
-        response.stream = _BoundedStream(response.stream, deadline)
+        response.stream = _BoundedStream(cast(httpx2.AsyncByteStream, response.stream), deadline)
+        if not stream:
+            try:
+                await response.aread()
+            except BaseException:
+                await response.aclose()
+                raise
         return response
+
+
+def http_client() -> httpx2.AsyncClient:
+    """Return the bounded, proxy-aware, cookie-free HTTP client used by the MCP bridge."""
+    no_cookies = http.cookiejar.CookieJar(
+        policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=(), netscape=False, rfc2965=False)
+    )
+    return _BoundedClient(
+        cookies=no_cookies,
+        timeout=TIMEOUT_SECONDS,
+        max_redirects=3,
+        headers={"User-Agent": user_agent(), "Cache-Control": "no-cache", "Accept-Encoding": "identity"},
+    )
 
 
 def create_bridge(remote: Client) -> Server[Any]:
@@ -119,14 +166,7 @@ async def serve() -> None:
     connected = False
     try:
         async with contextlib.AsyncExitStack() as stack:
-            http = await stack.enter_async_context(
-                httpx2.AsyncClient(
-                    transport=_BoundedTransport(),
-                    timeout=TIMEOUT_SECONDS,
-                    max_redirects=3,
-                    headers={"User-Agent": user_agent(), "Cache-Control": "no-cache", "Accept-Encoding": "identity"},
-                )
-            )
+            http = await stack.enter_async_context(http_client())
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 remote = await stack.enter_async_context(
                     Client(

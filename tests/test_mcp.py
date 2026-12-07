@@ -1,12 +1,15 @@
-"""Remote forwarding, failure, and subprocess stdio protocol contracts."""
+"""Remote forwarding, proxy/redirect hardening, failure isolation, and stdio protocol contracts."""
 
 import asyncio
 import gzip
+import http.server
 import json
 import sys
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx2
@@ -21,6 +24,8 @@ from fmind import mcp
 from fmind.api import origin_url
 from fmind.cli import app
 from tests.mcp_upstream import upstream
+
+_REAL_TRANSPORT_HANDLE = httpx2.AsyncHTTPTransport.handle_async_request
 
 
 def _text(content: object) -> str:
@@ -95,20 +100,25 @@ def test_cursor_errors_and_cache_hints(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(run())
 
 
-def test_non_cacheable_results_pass_through_without_revalidation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_non_cacheable_results_pass_through(monkeypatch: pytest.MonkeyPatch) -> None:
     async def run() -> None:
         async with Client(upstream(), cache=None) as remote:
             explicit = types.CallToolResult(
                 content=[types.TextContent(type="text", text="ok")],
-                structured_content=None,
+                structured_content={"result": "ok"},
             )
-            monkeypatch.setattr(remote.session, "send_request", AsyncMock(return_value=explicit))
-            bridge = mcp.create_bridge(remote)
-            entry = bridge.get_request_handler("tools/call")
-            assert entry is not None
-            returned = await entry.handler(None, types.CallToolRequestParams(name="echo", arguments={}))  # ty: ignore[invalid-argument-type]
-            assert returned is explicit
-            assert "structured_content" in returned.model_fields_set
+            real_send = remote.session.send_request
+
+            async def fake_send(request: Any, result_type: Any) -> Any:
+                if request.method == "tools/call":
+                    return explicit
+                return await real_send(request, result_type)
+
+            monkeypatch.setattr(remote.session, "send_request", fake_send)
+            async with Client(mcp.create_bridge(remote), cache=None) as client:
+                returned = await client.call_tool("echo", {"value": "ignored"})
+                assert _text(returned.content[0]) == "ok"
+                assert returned.structured_content == {"result": "ok"}
 
     asyncio.run(run())
 
@@ -145,76 +155,47 @@ def test_timeout_and_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(run())
 
 
-def test_response_bound(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def run() -> None:
-        class Exact(httpx2.AsyncByteStream):
-            async def __aiter__(self):
-                yield b"abc"
-                yield b"de"
-
-        class Chunks(httpx2.AsyncByteStream):
-            async def __aiter__(self):
-                yield b"abc"
-                yield b"def"
-
-        class Reset(httpx2.AsyncByteStream):
-            async def __aiter__(self):
-                yield b"abc"
-                raise httpx2.ReadError("private diagnostic")
-
-        class Slow(httpx2.AsyncByteStream):
-            async def __aiter__(self):
-                await asyncio.sleep(0)
-                yield b"a"
-
-        monkeypatch.setattr(mcp, "MAX_BYTES", 5)
-        deadline = asyncio.get_running_loop().time() + 1
-        exact = mcp._BoundedStream(Exact(), deadline)
-        assert b"".join([part async for part in exact]) == b"abcde"
-        await exact.aclose()
-
-        expired = mcp._BoundedStream(Slow(), asyncio.get_running_loop().time() - 1)
-        with pytest.raises(httpx2.StreamError, match="deadline"):
-            _ = [part async for part in expired]
-        await expired.aclose()
-
-        for chunks, message in ((Chunks(), "size limit"), (Reset(), "interrupted")):
-            stream = mcp._BoundedStream(chunks, deadline)
-            # A stream error is the one failure the SDK answers per request.
-            with pytest.raises(httpx2.StreamError, match=message):
-                _ = [part async for part in stream]
-            await stream.aclose()
-
-    asyncio.run(run())
-
-
 @pytest.mark.parametrize("encoding", ["identity", " IDENTITY ", "gzip"])
-def test_http_transport_bound(monkeypatch: pytest.MonkeyPatch, encoding: str) -> None:
+def test_http_client_enforces_identity_encoding_size_and_stateless_cookies(
+    monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
     async def run() -> None:
         class Chunks(httpx2.AsyncByteStream):
+            def __init__(self, parts: list[bytes]) -> None:
+                self.parts = parts
+
             async def __aiter__(self):
-                yield b"abc"
-                yield b"def"
+                for part in self.parts:
+                    yield part
 
-        response = httpx2.Response(200, headers={"content-encoding": encoding}, stream=Chunks())
-        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", AsyncMock(return_value=response))
+        seen_cookies: list[str | None] = []
+
+        async def respond(_transport: object, request: httpx2.Request) -> httpx2.Response:
+            seen_cookies.append(request.headers.get("cookie"))
+            if request.url.path == "/exact":
+                return httpx2.Response(
+                    200,
+                    headers={"content-encoding": encoding, "set-cookie": "session=secret"},
+                    stream=Chunks([b"abc", b"de"]),
+                )
+            return httpx2.Response(
+                200,
+                headers={"content-encoding": encoding},
+                stream=Chunks([b"abc", b"def"]),
+            )
+
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
         monkeypatch.setattr(mcp, "MAX_BYTES", 5)
-        async with httpx2.AsyncClient(transport=mcp._BoundedTransport()) as client:
+        async with mcp.http_client() as client:
             if encoding.strip().lower() == "identity":
+                first = await client.get("https://example.test/exact")
+                assert first.content == b"abcde"
                 with pytest.raises(httpx2.StreamError, match="size limit"):
-                    await client.get("https://example.test/mcp")
+                    await client.get("https://example.test/over")
+                assert seen_cookies == [None, None], "stateless bridge must not persist Set-Cookie"
             else:
-                assert (await client.get("https://example.test/mcp")).status_code == 502
-        assert response.is_closed
-
-        class SyncOnly(httpx2.SyncByteStream):
-            pass
-
-        invalid = httpx2.Response(200, stream=SyncOnly())
-        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", AsyncMock(return_value=invalid))
-        async with httpx2.AsyncClient(transport=mcp._BoundedTransport()) as client:
-            with pytest.raises(mcp.FmindError, match="invalid stream"):
-                await client.get("https://example.test/mcp")
+                res = await client.get("https://example.test/over")
+                assert res.status_code == 502
 
     asyncio.run(run())
 
@@ -231,12 +212,45 @@ def test_http_headers_have_a_total_deadline(monkeypatch: pytest.MonkeyPatch) -> 
 
         monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", stalled)
         monkeypatch.setattr(mcp, "TIMEOUT_SECONDS", 0.02)
-        async with httpx2.AsyncClient(transport=mcp._BoundedTransport()) as client:
+        async with mcp.http_client() as client:
             async with asyncio.timeout(1):
                 assert (await client.get("https://example.test/mcp")).status_code == 504
                 assert stopped.is_set()
 
     asyncio.run(run())
+
+
+def test_http_client_respects_environment_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify http_client() keeps httpx2 env-proxy resolution enabled (parity with fmind.api)."""
+    seen_targets: list[str] = []
+
+    class _Proxy(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            seen_targets.append(self.path)
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            del format, args
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Proxy)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", _REAL_TRANSPORT_HANDLE)
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{server.server_port}")
+
+        async def run() -> int:
+            async with mcp.http_client() as client:
+                return (await client.post("http://example.test/mcp", content=b"{}")).status_code
+
+        assert asyncio.run(run()) == 503
+        assert seen_targets == ["http://example.test/mcp"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def test_legacy_http_body_stops_after_request_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -273,7 +287,7 @@ def test_legacy_http_body_stops_after_request_timeout(monkeypatch: pytest.Monkey
 
         monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", handle)
         async with (
-            httpx2.AsyncClient(transport=mcp._BoundedTransport()) as http,
+            mcp.http_client() as http,
             Client(
                 streamable_http_client("https://example.test/mcp", http_client=http),
                 mode="legacy",
@@ -291,6 +305,104 @@ def test_legacy_http_body_stops_after_request_timeout(monkeypatch: pytest.Monkey
 
     asyncio.run(run())
     assert stopped.is_set()
+
+
+def test_redirects_skip_body_drains_enforce_cap_and_block_cross_origin_or_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-origin 307 redirects must not drain bodies or crash the bridge; unsafe/excess redirects fail per call."""
+    closed_redirects = 0
+
+    class _UnreadRedirectBody(httpx2.AsyncByteStream):
+        async def __aiter__(self):
+            raise AssertionError("redirect body must not be drained")
+            yield b""  # pragma: no cover
+
+        async def aclose(self) -> None:
+            nonlocal closed_redirects
+            closed_redirects += 1
+
+    http_app = upstream().streamable_http_app(stateless_http=True, json_response=True)
+    asgi = httpx2.ASGITransport(app=http_app)
+    mode = "none"
+
+    async def handle(_transport: object, request: httpx2.Request) -> httpx2.Response:
+        assert request.headers.get("cookie") is None, "redirect Set-Cookie must never be forwarded"
+        if mode == "safe-307" and request.url.path == "/mcp":
+            return httpx2.Response(
+                307,
+                headers={"location": "/mcp/", "content-encoding": "gzip", "set-cookie": "r=1"},
+                stream=_UnreadRedirectBody(),
+                request=request,
+            )
+        if mode == "loop":
+            return httpx2.Response(
+                307,
+                headers={"location": request.url.path},
+                stream=_UnreadRedirectBody(),
+                request=request,
+            )
+        if mode == "cross-origin":
+            return httpx2.Response(
+                307,
+                headers={"location": "https://other.example/mcp"},
+                stream=_UnreadRedirectBody(),
+                request=request,
+            )
+        if mode == "downgrade":
+            return httpx2.Response(
+                307,
+                headers={"location": "http://127.0.0.1:8000/mcp"},
+                stream=_UnreadRedirectBody(),
+                request=request,
+            )
+        if mode == "non-ascii-location":
+            return httpx2.Response(
+                307,
+                headers=[(b"location", b"https://other.example/mcp/\xe9")],
+                stream=_UnreadRedirectBody(),
+                request=request,
+            )
+        # Forward normalized /mcp/ path to the ASGI upstream mounted at /mcp.
+        forwarded = httpx2.Request(
+            request.method,
+            request.url.copy_with(path="/mcp"),
+            headers=request.headers,
+            content=await request.aread(),
+        )
+        return await asgi.handle_async_request(forwarded)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", handle)
+
+    async def run() -> None:
+        nonlocal closed_redirects, mode
+        async with (
+            http_app.router.lifespan_context(http_app),
+            mcp.http_client() as http,
+            Client(streamable_http_client("https://127.0.0.1:8000/mcp", http_client=http), cache=None) as remote,
+            Client(mcp.create_bridge(remote), cache=None) as client,
+        ):
+            mode = "safe-307"
+            assert _text((await client.call_tool("echo", {"value": "redirected"})).content[0]) == "redirected"
+            assert closed_redirects == 2  # tools/list + tools/call each followed a 307 without draining
+
+            closed_redirects = 0
+            mode = "loop"
+            with pytest.raises(MCPError):
+                await client.call_tool("echo", {"value": "blocked"})
+            assert closed_redirects == 4  # initial request + max_redirects=3 hops
+
+            for bad_mode in ("cross-origin", "downgrade", "non-ascii-location"):
+                closed_redirects = 0
+                mode = bad_mode
+                with pytest.raises(MCPError):
+                    await client.call_tool("echo", {"value": "blocked"})
+                assert closed_redirects == 1  # unfollowed: closed immediately without hopping
+
+            mode = "none"
+            assert _text((await client.call_tool("echo", {"value": "still-alive"})).content[0]) == "still-alive"
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("failure", ["size", "encoding", "connect", "reset"])
@@ -334,7 +446,7 @@ def test_one_failed_exchange_leaves_the_bridge_serving(monkeypatch: pytest.Monke
         nonlocal broken
         async with (
             http_app.router.lifespan_context(http_app),
-            httpx2.AsyncClient(transport=mcp._BoundedTransport()) as http,
+            mcp.http_client() as http,
             Client(streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http), cache=None) as remote,
             Client(mcp.create_bridge(remote), cache=None) as client,
         ):
@@ -386,11 +498,11 @@ def test_startup_failure_is_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_connection_failure_is_safe_and_sends_required_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[httpx2.Headers] = []
 
-    def fail(request: httpx2.Request) -> httpx2.Response:
+    async def fail(_transport: object, request: httpx2.Request) -> httpx2.Response:
         seen.append(request.headers)
         raise httpx2.ConnectError("private diagnostic")
 
-    monkeypatch.setattr(mcp, "_BoundedTransport", lambda: httpx2.MockTransport(fail))
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", fail)
     result = CliRunner().invoke(app, ["mcp"])
     assert result.exit_code == 1
     assert result.stdout == ""
@@ -426,27 +538,18 @@ def test_failure_after_connecting_does_not_blame_the_remote(monkeypatch: pytest.
     assert result.stderr == "fmind: the MCP bridge stopped unexpectedly after connecting\n"
 
 
-def test_startup_handshake_is_bounded_and_caps_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen_max_redirects: list[int] = []
-    real_client = httpx2.AsyncClient
-
-    def capture_http(*args: object, **kwargs: object) -> httpx2.AsyncClient:
-        seen_max_redirects.append(int(kwargs["max_redirects"]))  # ty: ignore[invalid-argument-type]
-        return real_client(*args, **kwargs)  # ty: ignore[invalid-argument-type]
-
+def test_startup_handshake_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     @asynccontextmanager
     async def stalled_client(*_args: object, **_kwargs: object) -> AsyncGenerator[None]:
         await asyncio.Event().wait()
         yield  # pragma: no cover
 
-    monkeypatch.setattr(mcp.httpx2, "AsyncClient", capture_http)
     monkeypatch.setattr(mcp, "Client", stalled_client)
     monkeypatch.setattr(mcp, "TIMEOUT_SECONDS", 0.03)
     result = CliRunner().invoke(app, ["mcp"])
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "could not connect to the remote MCP server" in result.stderr
-    assert seen_max_redirects == [3]
 
 
 def test_missing_extra(monkeypatch: pytest.MonkeyPatch) -> None:

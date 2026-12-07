@@ -1,29 +1,60 @@
-"""Live-only fetching, website input validation, and transport failures."""
+"""Live-only fetching, website input validation, redirects, and transport failures."""
 
+import contextlib
 import email.message
 import http.client
+import http.server
 import io
 import json
 import re
 import threading
 import urllib.error
 import urllib.request
+import urllib.response
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
-from unittest.mock import create_autospec
 
 import pytest
 
 import fmind
 from fmind import api
 
+_REAL_OPENER_OPEN = urllib.request.OpenerDirector.open
+
 
 class _Response(io.BytesIO):
     """What urlopen returns: a byte stream with headers."""
 
+    msg = "OK"
+
     def __init__(self, body: bytes, headers: dict[str, str] | None = None) -> None:
         super().__init__(body)
         self.headers = headers or {}
+
+
+@contextlib.contextmanager
+def _loopback_server(
+    handler: Callable[[http.server.BaseHTTPRequestHandler], None],
+) -> Generator[str]:
+    """Run a disposable loopback HTTP server exercising the real urllib opener."""
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            handler(self)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            del format, args
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 @pytest.mark.usefixtures("offline")
@@ -47,7 +78,7 @@ def test_old_cache_is_never_used_or_written(
     def fail(*_args: object) -> bytes:
         raise api.FmindError("no route to host")
 
-    monkeypatch.setattr(api, "_download", fail)
+    monkeypatch.setattr("fmind.api._download", fail)
     with pytest.raises(api.FmindError, match="no route"):
         api.load_profile()
 
@@ -59,7 +90,7 @@ def test_environment_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch, docum
         calls.append(url)
         return b"# Article" if accept == "text/markdown" else json.dumps(document).encode()
 
-    monkeypatch.setattr(api, "_download", download)
+    monkeypatch.setattr("fmind.api._download", download)
     monkeypatch.setenv("FMIND_PROFILE_URL", "http://127.0.0.1:8080/api/profile/?preview=1")
     api.load_profile()
     api.load_article("newer")
@@ -86,7 +117,7 @@ def test_environment_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch, docum
 )
 def test_rejects_invalid_json(payload: bytes) -> None:
     with pytest.raises(api.FmindError, match="did not return JSON"):
-        api._parse_profile(payload)
+        api.parse_profile(payload)
 
 
 @pytest.mark.parametrize("extra", [0, 1])
@@ -100,9 +131,9 @@ def test_bounds_the_nesting_that_json_output_forwards(document: dict[str, Any], 
     payload = json.dumps(document).encode()
     if extra:
         with pytest.raises(api.FmindError, match="nested over 32 levels"):
-            api._parse_profile(payload)
+            api.parse_profile(payload)
     else:
-        assert api._parse_profile(payload) == document
+        assert api.parse_profile(payload) == document
 
 
 @pytest.mark.parametrize("number", ["1e999", "-1e999"])
@@ -114,18 +145,18 @@ def test_rejects_overflowing_json_numbers(document: dict[str, Any], number: str,
         document["future"] = [{"values": ["NUMBER"]}]
     payload = json.dumps(document).replace('"NUMBER"', number).encode()
     with pytest.raises(api.FmindError, match="non-finite number"):
-        api._parse_profile(payload)
+        api.parse_profile(payload)
 
 
 def test_accepts_finite_json_numbers(document: dict[str, Any]) -> None:
     document["future"] = [1.5, -1e308, 10**100]
-    assert api._parse_profile(json.dumps(document).encode()) == document
+    assert api.parse_profile(json.dumps(document).encode()) == document
 
 
 @pytest.mark.parametrize("payload", [b"null", b"[]", b'{"metadata": {}}'])
 def test_rejects_non_portfolio_documents(payload: bytes) -> None:
     with pytest.raises(api.FmindError, match="portfolio document"):
-        api._parse_profile(payload)
+        api.parse_profile(payload)
 
 
 @pytest.mark.parametrize(
@@ -142,7 +173,7 @@ def test_rejects_non_portfolio_documents(payload: bytes) -> None:
 def test_rejects_malformed_sections(document: dict[str, Any], section: str, value: object) -> None:
     document[section] = value
     with pytest.raises(api.FmindError, match=f"profile.{section}"):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
 
 
 @pytest.mark.parametrize(
@@ -160,34 +191,34 @@ def test_rejects_malformed_sections(document: dict[str, Any], section: str, valu
 def test_rejects_invalid_nested_values(document: dict[str, Any], section: str, key: str, value: object) -> None:
     document[section][0][key] = value
     with pytest.raises(api.FmindError):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
 
 
 def test_optional_thesis_links_are_validated(document: dict[str, Any]) -> None:
     document["thesis"]["links"] = [{"label": "Missing URL"}]
     with pytest.raises(api.FmindError, match=r"thesis\.links"):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
     del document["thesis"]["links"]
     document["future_section"] = {"new": "content"}
-    assert api._parse_profile(json.dumps(document).encode()) == document
+    assert api.parse_profile(json.dumps(document).encode()) == document
 
 
 def test_optional_project_repo_is_validated(document: dict[str, Any]) -> None:
     document["open_source"][0]["repo"] = 42
     with pytest.raises(api.FmindError, match=r"open_source\[0\]\.repo"):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
     document["open_source"][0]["repo"] = "https://code.example.test/\x1b[2J"
     with pytest.raises(api.FmindError, match=r"terminal control characters at profile\.open_source\[0\]\.repo"):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
     document["open_source"][0]["repo"] = "https://code.example.test/repo"
-    assert api._parse_profile(json.dumps(document).encode()) == document
+    assert api.parse_profile(json.dumps(document).encode()) == document
 
 
 def test_empty_sections_are_valid(document: dict[str, Any]) -> None:
     for key, value in document.items():
         if isinstance(value, list):
             document[key] = []
-    assert api._parse_profile(json.dumps(document).encode()) == document
+    assert api.parse_profile(json.dumps(document).encode()) == document
 
 
 @pytest.mark.parametrize(
@@ -209,9 +240,10 @@ def test_empty_sections_are_valid(document: dict[str, Any]) -> None:
         "https://user:secret@example.test/profile",  # betterleaks:allow (synthetic credential)
     ],
 )
-def test_rejects_invalid_http_urls(url: str) -> None:
+def test_rejects_invalid_http_urls(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setattr("fmind.api._profile_url", lambda: url)
     with pytest.raises(api.FmindError, match="http") as error:
-        api._download(url)
+        api.load_profile()
     assert "secret" not in str(error.value)
 
 
@@ -229,26 +261,30 @@ def test_article_url_rejects_anything_that_is_not_a_slug(slug: str) -> None:
 
 def test_article_fetches_every_time(monkeypatch: pytest.MonkeyPatch) -> None:
     responses = iter([b"# First", b"# Updated"])
-    monkeypatch.setattr(api, "_download", lambda *_args: next(responses))
+    monkeypatch.setattr("fmind.api._download", lambda *_args: next(responses))
     assert api.load_article("newer") == "# First"
     assert api.load_article("newer") == "# Updated"
 
 
 @pytest.mark.parametrize("payload", [b"<!doctype html><p>404", b"  \n<html>404", b"", b"  "])
-def test_article_rejects_empty_or_html_responses(payload: bytes) -> None:
+def test_article_rejects_empty_or_html_responses(monkeypatch: pytest.MonkeyPatch, payload: bytes) -> None:
+    monkeypatch.setattr("fmind.api._download", lambda *_args: payload)
     with pytest.raises(api.FmindError, match="did not return Markdown"):
-        api._parse_markdown(payload)
+        api.load_article("newer")
 
 
-def test_article_requires_utf8() -> None:
+def test_article_requires_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("fmind.api._download", lambda *_args: b"\xff")
     with pytest.raises(api.FmindError, match="UTF-8"):
-        api._parse_markdown(b"\xff")
+        api.load_article("newer")
 
 
-def test_package_getattr_exposes_version_and_rejects_unknown() -> None:
+def test_package_getattr_exposes_version_and_rejects_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(fmind, "__version__", raising=False)
     assert isinstance(fmind.__version__, str)
+    missing = "nonexistent"
     with pytest.raises(AttributeError, match="no attribute"):
-        _ = fmind.__getattr__("nonexistent")
+        getattr(fmind, missing)
 
 
 def test_transport_revalidates_http_caches_and_bounds_reads(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -267,103 +303,136 @@ def test_transport_revalidates_http_caches_and_bounds_reads(monkeypatch: pytest.
         assert timeout == 15.0
         return TrackedResponse(b"# Article", {"Content-Length": "9"})
 
-    monkeypatch.setattr(api, "_open", open_url)
+    monkeypatch.setattr("fmind.api._open", open_url)
     monkeypatch.setattr(api, "MAX_BYTES", 9)
-    assert api._download("https://example.test/article.md", "text/markdown") == b"# Article"
+    assert api.load_article("newer") == "# Article"
     assert reads >= 1
-    monkeypatch.setattr(api, "_open", lambda *_args, **_kwargs: TrackedResponse(b"# Article"))
-    assert api._download("https://example.test/article.md", "text/markdown") == b"# Article"
+    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: TrackedResponse(b"# Article"))
+    assert api.load_article("newer") == "# Article"
 
     reads = 0
     monkeypatch.setattr(api, "MAX_BYTES", 8)
-    monkeypatch.setattr(api, "_open", open_url)
+    monkeypatch.setattr("fmind.api._open", open_url)
     with pytest.raises(api.FmindError, match="more than 8 bytes"):
-        api._download("https://example.test/article.md", "text/markdown")
+        api.load_article("newer")
     assert reads == 0, "oversized Content-Length is rejected before reading the body"
-    monkeypatch.setattr(api, "_open", lambda *_args, **_kwargs: TrackedResponse(b"# Article"))
+    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: TrackedResponse(b"# Article"))
     with pytest.raises(api.FmindError, match="more than 8 bytes"):
-        api._download("https://example.test/article.md", "text/markdown")
+        api.load_article("newer")
 
 
-def test_open_delegates_to_opener_director(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[tuple[str, float | None]] = []
+def test_loopback_redirects_follow_safe_targets_and_reject_unsafe(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]
+) -> None:
+    seen_headers: list[tuple[str, str | None, str | None]] = []
+    body_bytes = json.dumps(document).encode()
 
-    def fake_open(_self: object, req: urllib.request.Request, timeout: float | None = None) -> _Response:
-        seen.append((req.full_url, timeout))
-        return _Response(b"ok")
+    def handle(req: http.server.BaseHTTPRequestHandler) -> None:
+        seen_headers.append((req.path, req.headers.get("Cache-Control"), req.headers.get("Accept")))
+        if req.path == "/api/profile":
+            req.send_response(302)
+            req.send_header("Location", "/v2/profile")
+            req.send_header("Content-Length", "0")
+            req.end_headers()
+        elif req.path == "/v2/profile":
+            req.send_response(200)
+            req.send_header("Content-Type", "application/json")
+            req.send_header("Content-Length", str(len(body_bytes)))
+            req.end_headers()
+            req.wfile.write(body_bytes)
+        elif req.path == "/unsafe-file":
+            req.send_response(302)
+            req.send_header("Location", "file:///etc/passwd")
+            req.end_headers()
+        elif req.path == "/unsafe-ftp":
+            req.send_response(302)
+            req.send_header("Location", "ftp://example.test/profile")
+            req.end_headers()
+        elif req.path == "/unsafe-cred":
+            req.send_response(302)
+            req.send_header(
+                "Location",
+                "https://user:secret@example.test/profile",  # betterleaks:allow (synthetic credential)
+            )
+            req.end_headers()
 
-    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fake_open)
-    with api._open(urllib.request.Request("https://example.test/api/profile"), timeout=5.0) as response:
-        assert response.read() == b"ok"
-    assert seen == [("https://example.test/api/profile", 5.0)]
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _REAL_OPENER_OPEN)
+    with _loopback_server(handle) as base:
+        monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}/api/profile")
+        assert api.load_profile() == document
+        assert seen_headers == [
+            ("/api/profile", "no-cache", "application/json"),
+            ("/v2/profile", "no-cache", "application/json"),
+        ]
+        for path, pattern in (
+            ("/unsafe-file", "HTTP 302"),
+            ("/unsafe-ftp", "unsafe URL"),
+            ("/unsafe-cred", "unsafe URL"),
+        ):
+            monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}{path}")
+            with pytest.raises(api.FmindError, match=pattern) as caught:
+                api.load_profile()
+            assert "secret" not in str(caught.value)
 
 
-def test_redirects_allow_safe_targets_strip_auth_close_rejected_and_skip_body_drain() -> None:
-    handler = api._RedirectHandler()
-    headers = http.client.HTTPMessage()
-    origin = urllib.request.Request(
-        "https://example.test/api/profile",
-        headers={
-            "Authorization": "Bearer secret",
-            "Proxy-Authorization": "Basic secret",
-            "Cookie": "session=secret",
-            "Accept": "application/json",
-        },
-    )
-    redirected = handler.redirect_request(
-        origin, _Response(b""), 302, "Found", headers, "https://www.example.test/profile"
-    )
-    assert redirected is not None
-    assert redirected.full_url == "https://www.example.test/profile"
-    lower_headers = {k.lower() for k in (*redirected.headers, *redirected.unredirected_hdrs)}
-    assert not (lower_headers & {"authorization", "proxy-authorization", "cookie"})
-    assert redirected.get_header("Accept") == "application/json"
-
-    http_origin = urllib.request.Request("http://127.0.0.1:8080/api/profile")
-    assert handler.redirect_request(http_origin, _Response(b""), 302, "Found", headers, "http://127.0.0.1:8080/v2")
-    upgraded = handler.redirect_request(
-        http_origin, _Response(b""), 302, "Found", headers, "https://example.test/api/profile"
-    )
-    assert upgraded is not None
-    assert upgraded.full_url == "https://example.test/api/profile"
-
-    downgraded_fp = _Response(b"")
-    with pytest.raises(api.FmindError, match="HTTPS to plain HTTP"):
-        handler.redirect_request(origin, downgraded_fp, 302, "Found", headers, "http://www.example.test/profile")
-    assert downgraded_fp.closed
-
-    for unsafe in (
-        "ftp://example.test/profile",
-        "file:///etc/passwd",
-        "https://user:secret@example.test/profile",  # betterleaks:allow (synthetic credential)
-    ):
-        unsafe_fp = _Response(b"")
-        with pytest.raises(api.FmindError, match="unsafe URL") as caught:
-            handler.redirect_request(origin, unsafe_fp, 302, "Found", headers, unsafe)
-        assert unsafe_fp.closed
-        assert "secret" not in str(caught.value)
+def test_opener_blocks_https_downgrade_strips_auth_and_skips_redirect_body_drain(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]
+) -> None:
+    """Exercise the real urllib opener wired in fmind.api end-to-end across HTTPS redirects."""
 
     class _UntouchedBody(_Response):
         def read(self, _size: int | None = -1, /) -> bytes:
             raise AssertionError("redirect body must not be drained into memory")
 
-    parent = create_autospec(urllib.request.OpenerDirector, instance=True, spec_set=True)
+    real_request = urllib.request.Request
+    sent_requests: list[urllib.request.Request] = []
+    redirect_fps: list[_Response] = []
+    profile_bytes = json.dumps(document).encode()
+    next_location = "https://www.example.test/profile"
 
-    def parent_open(req: urllib.request.Request, timeout: float | None = None) -> _Response:
-        assert req.full_url == "https://www.example.test/profile"
-        assert timeout == 15.0
-        return _Response(b"ok")
+    def request_with_auth(url: str, *args: Any, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
+        merged = (
+            {
+                **(headers or {}),
+                "Authorization": "Bearer secret",
+                "Proxy-Authorization": "Basic secret",
+                "Cookie": "session=secret",
+            }
+            if not sent_requests
+            else (headers or {})
+        )
+        return real_request(url, *args, headers=merged, **kwargs)
 
-    parent.open.side_effect = parent_open
-    handler.add_parent(parent)
-    origin.timeout = 15.0
-    redirect_headers = http.client.HTTPMessage()
-    redirect_headers["Location"] = "https://www.example.test/profile"
-    redirect_fp = _UntouchedBody(b"x" * 1024)
-    result = handler.http_error_302(origin, redirect_fp, 302, "Found", redirect_headers)
-    assert redirect_fp.closed
-    assert result is not None
-    assert result.read() == b"ok"
+    def fake_https_open(_self: object, req: urllib.request.Request) -> urllib.response.addinfourl:
+        sent_requests.append(req)
+        if req.full_url == "https://example.test/api/profile":
+            hdrs = http.client.HTTPMessage()
+            hdrs["Location"] = next_location
+            fp = _UntouchedBody(b"x" * 1024)
+            redirect_fps.append(fp)
+            return urllib.response.addinfourl(fp, hdrs, req.full_url, code=302)
+        hdrs = http.client.HTTPMessage()
+        hdrs["Content-Length"] = str(len(profile_bytes))
+        return urllib.response.addinfourl(_Response(profile_bytes), hdrs, req.full_url, code=200)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _REAL_OPENER_OPEN)
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
+    monkeypatch.setattr(urllib.request, "Request", request_with_auth)
+    monkeypatch.setenv("FMIND_PROFILE_URL", "https://example.test/api/profile")
+
+    assert api.load_profile() == document
+    assert redirect_fps[-1].closed
+    assert len(sent_requests) == 2
+    followed = sent_requests[1]
+    assert followed.full_url == "https://www.example.test/profile"
+    lower_headers = {k.lower() for k in (*followed.headers, *followed.unredirected_hdrs)}
+    assert not (lower_headers & {"authorization", "proxy-authorization", "cookie"})
+    assert followed.get_header("Accept") == "application/json"
+
+    next_location = "http://www.example.test/profile"
+    with pytest.raises(api.FmindError, match="HTTPS to plain HTTP"):
+        api.load_profile()
+    assert redirect_fps[-1].closed
 
 
 @pytest.mark.parametrize(
@@ -382,9 +451,9 @@ def test_transport_errors_are_safe_keep_the_cause_and_close_http_error(
     def fail(*_args: object, **_kwargs: object) -> bytes:
         raise error
 
-    monkeypatch.setattr(api, "_open", fail)
+    monkeypatch.setattr("fmind.api._open", fail)
     with pytest.raises(api.FmindError) as caught:
-        api._download("https://example.test/api/profile")
+        api.load_profile()
     assert caught.value.__cause__ is error
     assert "private" not in str(caught.value)
     if isinstance(error, urllib.error.HTTPError):
@@ -396,7 +465,7 @@ def test_transport_errors_are_safe_keep_the_cause_and_close_http_error(
 @pytest.mark.parametrize("length", ["4", "20", "invalid", "-1"])
 def test_transport_rejects_incomplete_documents(monkeypatch: pytest.MonkeyPatch, length: str) -> None:
     response = _Response(b"# Partial", {"Content-Length": length})
-    monkeypatch.setattr(api, "_open", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: response)
     with pytest.raises(api.FmindError, match="could not read the website"):
         api.load_article("example")
 
@@ -405,18 +474,22 @@ def test_transport_rejects_incomplete_documents(monkeypatch: pytest.MonkeyPatch,
     "control",
     ["\x1b[2J", "\x1b]52;c;payload\x07", "\x9b2J", "\x00", "a\rb", "end\r", "\u202e", "\u2066", "\u061c"],
 )
-def test_rejects_terminal_controls_and_bare_cr(document: dict[str, Any], control: str) -> None:
+def test_rejects_terminal_controls_and_bare_cr(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, Any], control: str
+) -> None:
     document["metadata"]["name"] = f"Example {control}"
     with pytest.raises(api.FmindError, match="terminal control characters"):
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
+    monkeypatch.setattr("fmind.api._download", lambda *_args: f"# Article\n{control}".encode())
     with pytest.raises(api.FmindError, match="terminal control characters"):
-        api._parse_markdown(f"# Article\n{control}".encode())
+        api.load_article("newer")
 
 
-def test_accepts_crlf_line_endings(document: dict[str, Any]) -> None:
+def test_accepts_crlf_line_endings(monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]) -> None:
     document["biography"] = ["Line 1\r\nLine 2"]
-    assert api._parse_profile(json.dumps(document).encode()) == document
-    assert api._parse_markdown(b"# Title\r\n\r\nBody\r\n") == "# Title\r\n\r\nBody\r\n"
+    assert api.parse_profile(json.dumps(document).encode()) == document
+    monkeypatch.setattr("fmind.api._download", lambda *_args: b"# Title\r\n\r\nBody\r\n")
+    assert api.load_article("newer") == "# Title\r\n\r\nBody\r\n"
 
 
 @pytest.mark.parametrize("location", ["name", "extra-value", "extra-key", "nested"])
@@ -432,13 +505,13 @@ def test_rejects_invalid_unicode_everywhere(document: dict[str, Any], location: 
     else:
         document["future"] = [{"values": [surrogate]}]
     with pytest.raises(api.FmindError, match="invalid Unicode") as caught:
-        api._parse_profile(json.dumps(document).encode())
+        api.parse_profile(json.dumps(document).encode())
     assert isinstance(caught.value.__cause__, UnicodeEncodeError)
 
 
 def test_accepts_valid_surrogate_pairs(document: dict[str, Any]) -> None:
     document["metadata"]["name"] = "Example 🐍"
-    assert api._parse_profile(json.dumps(document).encode()) == document
+    assert api.parse_profile(json.dumps(document).encode()) == document
 
 
 @pytest.mark.parametrize("blocked_phase", ["open", "body"])
@@ -471,12 +544,12 @@ def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, bloc
             super().start()
             assert entered.wait(5), "the worker must reach the blocked I/O phase"
 
-    monkeypatch.setattr(api, "_open", open_url)
+    monkeypatch.setattr("fmind.api._open", open_url)
     monkeypatch.setattr(api.threading, "Thread", _SyncThread)
     monkeypatch.setattr(api, "TIMEOUT_SECONDS", 0.05)
     try:
         with pytest.raises(api.FmindError, match="timed out"):
-            api._download("https://example.test/article.md")
+            api.load_article("newer")
         assert entered.is_set(), "the worker must reach the blocked I/O phase"
         assert not closed.is_set(), "the caller returned before blocked I/O completed"
     finally:
@@ -494,18 +567,24 @@ def test_worker_stops_a_progressing_body_at_deadline(monkeypatch: pytest.MonkeyP
             return super().read1(1)
 
     response = Response(b"a slowly progressing response")
-    monkeypatch.setattr(api, "_open", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
     monkeypatch.setattr(api.time, "monotonic", lambda: now)
     with pytest.raises(api.FmindError, match="timed out") as caught:
-        api._fetch("https://example.test/article.md", "text/markdown", 1.0)
+        api.load_article("newer")
     assert isinstance(caught.value.__cause__, TimeoutError)
     assert response.closed
 
 
-def test_expired_worker_does_not_start_network_io() -> None:
-    # The autouse network boundary fails if a delayed worker starts a request.
-    with pytest.raises(api.FmindError, match="timed out"):
-        api._fetch("https://example.test/article.md", "text/markdown", float("-inf"))
+def test_expired_worker_does_not_start_network_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Main thread sees t=0 (deadline=1.0, waits cleanly); worker sees t=2.0 (already expired).
+    # The autouse network boundary fails if the worker still opens a request.
+    main_thread = threading.current_thread()
+    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(api.time, "monotonic", lambda: 0.0 if threading.current_thread() is main_thread else 2.0)
+    with pytest.raises(api.FmindError, match="timed out") as caught:
+        api.load_article("newer")
+    assert isinstance(caught.value.__cause__, TimeoutError)
 
 
 def test_news_follows_the_profile_origin(monkeypatch: pytest.MonkeyPatch, news_archive: dict[str, Any]) -> None:
@@ -515,7 +594,7 @@ def test_news_follows_the_profile_origin(monkeypatch: pytest.MonkeyPatch, news_a
         calls.append((url, accept))
         return json.dumps(news_archive).encode()
 
-    monkeypatch.setattr(api, "_download", download)
+    monkeypatch.setattr("fmind.api._download", download)
     assert api.load_news() == news_archive
     monkeypatch.setenv("FMIND_PROFILE_URL", "http://127.0.0.1:8080/api/profile?preview=1")
     api.load_news()
@@ -537,7 +616,7 @@ def test_news_rejects_malformed_archives(
     monkeypatch: pytest.MonkeyPatch, news_archive: dict[str, Any], change: Any, location: str
 ) -> None:
     change(news_archive)
-    monkeypatch.setattr(api, "_download", lambda _url, _accept="": json.dumps(news_archive).encode())
+    monkeypatch.setattr("fmind.api._download", lambda _url, _accept="": json.dumps(news_archive).encode())
     with pytest.raises(api.FmindError) as caught:
         api.load_news()
     assert str(caught.value) == f"the news endpoint returned an invalid news archive at {location}"
@@ -554,6 +633,6 @@ def test_news_rejects_malformed_archives(
     ],
 )
 def test_news_applies_the_profile_safety_checks(monkeypatch: pytest.MonkeyPatch, payload: bytes, message: str) -> None:
-    monkeypatch.setattr(api, "_download", lambda _url, _accept="": payload)
+    monkeypatch.setattr("fmind.api._download", lambda _url, _accept="": payload)
     with pytest.raises(api.FmindError, match=re.escape(message)):
         api.load_news()

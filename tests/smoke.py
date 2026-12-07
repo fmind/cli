@@ -11,7 +11,7 @@ from mcp import Client, StdioServerParameters
 from mcp_types import TextResourceContents
 from typer.testing import CliRunner
 
-from fmind.api import _parse_profile, load_news, load_profile
+from fmind.api import load_news, load_profile, parse_profile
 from fmind.cli import app
 
 
@@ -71,7 +71,7 @@ async def _smoke_resources(client: Client, resources: list[Any]) -> None:
             content = result.contents[0]
             if not isinstance(content, TextResourceContents):
                 raise RuntimeError("MCP resources/read profile is no longer text")
-            _parse_profile(content.text.encode())
+            parse_profile(content.text.encode())
         print(f"ok    MCP resources/read {resource.name}")
 
 

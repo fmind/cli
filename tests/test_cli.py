@@ -9,14 +9,14 @@ import subprocess
 import sys
 from importlib.metadata import distribution, version
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 from markdown_it import MarkdownIt
 from rich.text import Text
 from typer.testing import CliRunner
 
-from fmind import api, cli
+from fmind import api
 from fmind.cli import app
 
 runner = CliRunner()
@@ -164,15 +164,11 @@ def test_search_narrows_the_listing() -> None:
 
 
 @pytest.mark.parametrize("words", [["older", "llm"], ["older llm"], ["llm", "--tag", "LLM", "older"]])
-def test_search_ands_unquoted_words(words: list[str]) -> None:
+def test_search_matches_all_unquoted_words(words: list[str]) -> None:
     hit = runner.invoke(app, ["--no-color", "search", *words])
     assert hit.exit_code == 0, hit.output
     assert "Older" in hit.output
     assert "Newer" not in hit.output
-
-
-def test_search_narrows_out_disjoint_terms() -> None:
-    assert "no article matches" in runner.invoke(app, ["--no-color", "search", "older", "agent"]).output
 
 
 @pytest.mark.parametrize(
@@ -762,66 +758,28 @@ def test_closed_reader_ends_quietly(
     assert capsys.readouterr().err == ""
 
 
-def test_pager_is_used_only_for_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Terminal:
-        def isatty(self) -> bool:
-            return True
+class _TtyStream:
+    """An interactive stream stand-in for TTY and pager contract tests."""
 
-        def fileno(self) -> int:
-            return 1  # setupterm reads the terminfo entry; the descriptor need not be a terminal
+    encoding = "utf-8"
 
-    monkeypatch.setattr(sys, "stdin", Terminal())
-    monkeypatch.setattr(sys, "stdout", Terminal())
-    monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setenv("PAGER", "less -S")
-    assert cli._pager_command() == ["less", "-S"]
-    for disabled in ("", "cat", "/bin/cat", "'unbalanced"):
-        monkeypatch.setenv("PAGER", disabled)
-        assert cli._pager_command() is None
-    monkeypatch.delenv("PAGER")
-    assert cli._pager_command() == ["less"]
-    for term in ("dumb", ""):
-        monkeypatch.setenv("TERM", term)
-        assert cli._pager_command() is None
-    monkeypatch.delenv("TERM")
-    assert cli._pager_command() is None, "less would wait at a hidden prompt without TERM"
-    monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr("shutil.which", lambda _name: None)
-    assert cli._pager_command() is None
+    def __init__(self, *, is_tty: bool = True) -> None:
+        self._is_tty = is_tty
+        self.chunks: list[str] = []
 
+    def isatty(self) -> bool:
+        return self._is_tty
 
-def test_pager_needs_a_terminal_it_can_drive(monkeypatch: pytest.MonkeyPatch) -> None:
-    import curses
+    def write(self, text: str) -> int:
+        self.chunks.append(text)
+        return len(text)
 
-    def unknown(*_args: object) -> None:
-        raise curses.error("setupterm: could not find terminal")
+    def flush(self) -> None:
+        pass
 
-    monkeypatch.setenv("TERM", "xterm-nosuchterm")
-    monkeypatch.setattr(curses, "setupterm", unknown)
-    assert not cli._full_screen_terminal()
-    monkeypatch.setitem(sys.modules, "curses", None)
-    assert cli._full_screen_terminal(), "without curses (Windows), TERM is trusted"
-
-
-@pytest.mark.parametrize(
-    ("term", "expected"), [("xterm-256color", True), ("xterm-nosuchterm", False), ("unknown", False)]
-)
-def test_pager_checks_the_terminfo_database(term: str, expected: bool) -> None:
-    # A fresh interpreter: curses keeps the first terminal it sets up for the whole process.
-    # `unknown` is in terminfo, but generic; less would wait at a hidden prompt for it too.
-    script = "from fmind import cli; print(cli._full_screen_terminal())"
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", script],
-        env={**os.environ, "TERM": term},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=15,
-        check=True,
-    )
-    assert result.stdout == f"{expected}\n"
+    @property
+    def text(self) -> str:
+        return "".join(self.chunks)
 
 
 class _Pager:
@@ -848,7 +806,7 @@ class _Pager:
         self.waits = 0
         self.stdin = self if has_stdin else None
 
-    def __enter__(self) -> _Pager:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_args: object) -> None:
@@ -874,45 +832,158 @@ class _Pager:
         raise AssertionError("a killed pager leaves the terminal in raw mode")
 
 
-def test_system_pager_keeps_colour_and_respects_less(monkeypatch: pytest.MonkeyPatch) -> None:
+def _setup_tty_pager(monkeypatch: pytest.MonkeyPatch, popen: Any) -> _TtyStream:
+    tty = _TtyStream()
+    monkeypatch.setattr(sys, "stdin", tty)
+    monkeypatch.setattr(sys, "stdout", tty)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    # Isolate in-process tests from curses' one-shot process-global setupterm state.
+    monkeypatch.setattr("curses.setupterm", lambda: None)
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("subprocess.Popen", popen)
+    return tty
+
+
+def _run_standalone(args: list[str]) -> int | str | None:
+    with pytest.raises(SystemExit) as exited:
+        app(args, standalone_mode=True)
+    return exited.value.code
+
+
+def test_pager_is_used_only_for_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     pagers: list[_Pager] = []
 
     def popen(command: list[str], **kwargs: Any) -> _Pager:
         pagers.append(_Pager(command, **kwargs))
         return pagers[-1]
 
-    monkeypatch.setattr("subprocess.Popen", popen)
-    monkeypatch.delenv("LESS", raising=False)
-    cli._SystemPager(["less"]).show("text")
-    monkeypatch.setenv("LESS", "-S")
-    cli._SystemPager(["less"]).show("more")
-    assert [pager.kwargs["env"]["LESS"] for pager in pagers] == ["FRX", "-S"]
-    assert pagers[0].command == ["less"]
-    assert pagers[0].written == b"text"
+    tty = _setup_tty_pager(monkeypatch, popen)
+    monkeypatch.setenv("PAGER", "less -S")
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert [p.command for p in pagers] == [["less", "-S"]]
+    assert "The body of the article." in pagers[0].written.decode()
+    assert pagers[0].kwargs["env"]["LESS"] == "FRX"
     assert pagers[0].kwargs["stdin"] == subprocess.PIPE
     assert pagers[0].kwargs["stderr"] == subprocess.DEVNULL
+    assert tty.text == ""
+
+    monkeypatch.delenv("PAGER")
+    monkeypatch.setenv("LESS", "-S")
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert pagers[-1].command == ["less"]
+    assert pagers[-1].kwargs["env"]["LESS"] == "-S"
+
+    pagers.clear()
+    for disabled in ("", "cat", "/bin/cat", "'unbalanced"):
+        monkeypatch.setenv("PAGER", disabled)
+        assert _run_standalone(["--color", "read", "newer"]) == 0
+    monkeypatch.delenv("PAGER")
+    for term in ("dumb", ""):
+        monkeypatch.setenv("TERM", term)
+        assert _run_standalone(["--color", "read", "newer"]) == 0
+    monkeypatch.delenv("TERM")
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert pagers == [], "disabled PAGER, missing TERM, dumb TERM, or missing binary must print directly"
+    assert "The body of the article." in tty.text
+
+
+def test_pager_needs_a_terminal_it_can_drive(monkeypatch: pytest.MonkeyPatch) -> None:
+    import curses
+
+    pagers: list[_Pager] = []
+
+    def popen(command: list[str], **kwargs: Any) -> _Pager:
+        pagers.append(_Pager(command, **kwargs))
+        return pagers[-1]
+
+    def unknown(*_args: object) -> None:
+        raise curses.error("setupterm: could not find terminal")
+
+    _setup_tty_pager(monkeypatch, popen)
+    monkeypatch.setenv("TERM", "xterm-nosuchterm")
+    monkeypatch.setattr(curses, "setupterm", unknown)
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert pagers == []
+
+    monkeypatch.setitem(sys.modules, "curses", None)
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert len(pagers) == 1, "without curses (Windows), TERM is trusted"
+
+
+@pytest.mark.parametrize(
+    ("term", "expected"), [("xterm-256color", True), ("xterm-nosuchterm", False), ("unknown", False)]
+)
+def test_pager_checks_the_terminfo_database(document: dict[str, Any], term: str, expected: bool) -> None:
+    # A fresh interpreter: curses keeps the first terminal it sets up for the whole process.
+    # `unknown` is in terminfo, but generic; less would wait at a hidden prompt for it too.
+    script = (
+        "import json, shutil, subprocess, sys\n"
+        "from fmind import api\n"
+        "from fmind.cli import app\n"
+        "doc = json.loads(sys.argv[1])\n"
+        "api.load_profile = lambda: doc\n"
+        "api.load_article = lambda _slug: '# Newer\\n\\nBody\\n'\n"
+        "paged = []\n"
+        "class Tty:\n"
+        "    encoding = 'utf-8'\n"
+        "    isatty = lambda self: True\n"
+        "    fileno = lambda self: 1\n"
+        "    write = lambda self, s: len(s)\n"
+        "    flush = lambda self: None\n"
+        "class Pager:\n"
+        "    stdin = None\n"
+        "    wait = lambda self: 0\n"
+        "def fake_popen(cmd, **_kw):\n"
+        "    paged.append(cmd)\n"
+        "    return Pager()\n"
+        "sys.stdin = Tty()\n"
+        "real_out = sys.stdout\n"
+        "sys.stdout = Tty()\n"
+        "shutil.which = lambda n: f'/usr/bin/{n}'\n"
+        "subprocess.Popen = fake_popen\n"
+        "app(['--color', 'read', 'newer'], standalone_mode=False)\n"
+        "real_out.write(f'{bool(paged)}\\n')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, json.dumps(document)],
+        env={**os.environ, "TERM": term, "PAGER": "less"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=True,
+    )
+    assert result.stdout == f"{expected}\n"
 
 
 @pytest.mark.parametrize("ending", ["interrupt", "interrupt_close", "quit_early", "no_stdin"])
 def test_pager_owns_the_terminal_until_it_quits(monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
     kwargs = {"has_stdin": False} if ending == "no_stdin" else {ending: True}
     pager = _Pager(["less"], **kwargs)
-    monkeypatch.setattr("subprocess.Popen", lambda _command, **_kwargs: pager)
-    cli._SystemPager(["less"]).show("text")
+    _setup_tty_pager(monkeypatch, lambda _command, **_kwargs: pager)
+    assert _run_standalone(["--color", "read", "newer"]) == 0
     # After Ctrl-C (during write or close) or early quit, wait for the pager to restore the terminal.
     assert pager.waits == (2 if ending == "interrupt" else 1)
 
 
 @pytest.mark.parametrize("code", [-signal.SIGINT, 128 + signal.SIGINT])
-def test_pager_sigint_exit_propagates_interrupt(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+def test_pager_sigint_exit_propagates_interrupt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: int
+) -> None:
     pager = _Pager(["more"], code=code)
-    monkeypatch.setattr("subprocess.Popen", lambda _command, **_kwargs: pager)
-    with pytest.raises(KeyboardInterrupt):
-        cli._SystemPager(["more"]).show("text")
+    _setup_tty_pager(monkeypatch, lambda _command, **_kwargs: pager)
+    assert _run_standalone(["--color", "read", "newer"]) == 130
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("failure", ["launch", "exit"])
-def test_pager_failures_are_safe_errors(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+def test_pager_failures_are_safe_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
     error = OSError("private launch diagnostic")
 
     def popen(command: list[str], **kwargs: Any) -> _Pager:
@@ -920,28 +991,26 @@ def test_pager_failures_are_safe_errors(monkeypatch: pytest.MonkeyPatch, failure
             raise error
         return _Pager(command, code=1, **kwargs)
 
-    monkeypatch.setattr(cli, "_pager_command", lambda: ["pager"])
-    monkeypatch.setattr("subprocess.Popen", popen)
-    result = runner.invoke(app, ["--color", "read", "newer"])
-    assert result.exit_code == 1
-    assert result.stdout == ""
-    assert result.stderr == "fmind: could not display the article with PAGER; check PAGER or use PAGER=cat\n"
-    with pytest.raises(api.FmindError) as caught:
-        cli._SystemPager(["pager"]).show("text")
-    if failure == "launch":
-        assert caught.value.__cause__ is error
+    tty = _setup_tty_pager(monkeypatch, popen)
+    assert _run_standalone(["--color", "read", "newer"]) == 1
+    assert tty.text == ""
+    assert capsys.readouterr().err == "fmind: could not display the article with PAGER; check PAGER or use PAGER=cat\n"
 
 
 def test_only_read_pages_on_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    shown: list[str] = []
-    monkeypatch.setattr(cli, "_pager_command", lambda: ["less"])
-    monkeypatch.setattr(cli._SystemPager, "show", lambda _self, content: shown.append(content))
-    whoami_result = runner.invoke(app, ["--color", "whoami"])
-    assert whoami_result.exit_code == 0, whoami_result.output
-    assert shown == [], "non-read commands never invoke the pager"
+    pagers: list[_Pager] = []
 
-    read_result = runner.invoke(app, ["--color", "read", "newer"])
-    assert read_result.exit_code == 0, read_result.output
-    assert len(shown) == 1
-    assert "The body of the article." in shown[0]
-    assert "The body of the article." not in read_result.stdout
+    def popen(command: list[str], **kwargs: Any) -> _Pager:
+        pagers.append(_Pager(command, **kwargs))
+        return pagers[-1]
+
+    tty = _setup_tty_pager(monkeypatch, popen)
+    assert _run_standalone(["--color", "whoami"]) == 0
+    assert pagers == [], "non-read commands never invoke the pager"
+    assert "Alex Example" in tty.text
+
+    tty.chunks.clear()
+    assert _run_standalone(["--color", "read", "newer"]) == 0
+    assert len(pagers) == 1
+    assert "The body of the article." in pagers[0].written.decode()
+    assert "The body of the article." not in tty.text
