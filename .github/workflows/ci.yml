@@ -30,13 +30,23 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: ${{ github.event_name != 'pull_request' && 1 || 0 }}
           persist-credentials: false # no step pushes back to the repository
       - name: Set up mise tools
-        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
+        uses: fmind/.github/actions/setup-mise@v2.0.0
       - name: Run canonical gate
         run: mise run all
+      - name: Audit PR test diff and branch coverage
+        if: ${{ github.event_name == 'pull_request' }}
+        run: mise run check:test-diff
+      - name: Publish diff-cover summary
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          if [ -f .cache/diff-cover.md ]; then
+            cat .cache/diff-cover.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Verify no changes
         run: git status --short && [ -z "$(git status --porcelain)" ]
   compat:
@@ -53,11 +63,11 @@ jobs:
         python: ["3.14"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
+        uses: fmind/.github/actions/setup-mise@v2.0.0
         with:
           tools: aqua:astral-sh/uv
       # The gate runs on the pinned interpreter; this proves the `requires-python` range
@@ -75,11 +85,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
+        uses: fmind/.github/actions/setup-mise@v2.0.0
         with:
           tools: aqua:astral-sh/uv
       # The published wheel promises these floors; the lockfile only proves the latest
@@ -102,11 +112,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Set up pinned runtime tools
-        uses: fmind/.github/actions/setup-mise@2bc17596be75d74d5db49b1453569337dc9dd7bb # v2.0.0
+        uses: fmind/.github/actions/setup-mise@v2.0.0
         with:
           tools: aqua:astral-sh/uv python
       - name: Verify live website compatibility

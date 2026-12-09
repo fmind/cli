@@ -17,4 +17,4 @@ jobs:
     permissions:
       contents: read
     with:
-      tools: aqua:astral-sh/uv betterleaks jactionlint shellcheck
+      tools: aqua:astral-sh/uv betterleaks github:github/gh-actions-lock jactionlint shellcheck
