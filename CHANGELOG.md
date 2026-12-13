@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [4.0.1] - 2026-12-13
+
+### 🧹 Miscellaneous
+
+- _(cli)_ Tighten command help descriptions, share `--limit` bounds across list commands, and simplify Markdown code-theme defaults
+- _(tests)_ Verify live no-cache reloads across news and article endpoints, remove a clock scheduling race in timeout unit tests, and cover `news --limit` bounds
+- _(ci)_ Switch CI to non-editable wheel installs, simplify `ty` rules to `all = "error"`, add `mise run upgrade`, and streamline GitHub Release publishing
+
 ## [4.0.0] - 2026-12-13
 
 ### 🚀 Features
