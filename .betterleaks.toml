@@ -1,16 +1,14 @@
 # Docs: https://github.com/betterleaks/betterleaks/blob/v1.x/docs/config.md
-title = "fmind-cli"
-
 [extend]
 useDefault = true
 
+# Used by `betterleaks dir .` only; never pass to `betterleaks git`.
+# Never skip `.env*` or `.cache/`.
 [[allowlists]]
-description = "Skip local virtualenvs, bytecode caches, and build outputs when scanning the working tree."
 paths = [
-  '''^\.venv/''',
   '''^\.pytest_cache/''',
   '''^\.ruff_cache/''',
-  '''^\.ty_cache/''',
+  '''^\.venv/''',
   '''^dist/''',
   '''(?:^|/)__pycache__/''',
 ]

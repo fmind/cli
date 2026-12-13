@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from fmind import news
-from fmind.api import NewsArchive, NewsEdition
+from fmind.models import NewsArchive, NewsEdition
 
 
 def slugs(editions: Sequence[NewsEdition]) -> list[str]:

@@ -1,0 +1,216 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "articles_default_limit",
+              "value": 6
+            },
+            {
+              "key": "search_default_limit",
+              "value": 10
+            },
+            {
+              "key": "projects_default_limit_per_list",
+              "value": 6
+            },
+            {
+              "key": "news_default_editions",
+              "value": 1
+            },
+            {
+              "key": "news_search_default_editions",
+              "value": 10
+            },
+            {
+              "key": "limit_flag_min",
+              "value": 1
+            },
+            {
+              "key": "limit_flag_max",
+              "value": 200
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Verify default JSON counts for `articles`, `search`, `projects`, and `news`"
+            },
+            {
+              "status": "passed",
+              "title": "Verify explicit `--limit` minimum and maximum boundary values succeed"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CONTENT-LIMITS",
+      "id_explicit": true,
+      "qualname": "test_default_limits_and_bounds",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_content.py"
+      },
+      "status": "implemented",
+      "summary": "The `articles`, `search`, `projects`, and `news` commands return bounded default slices and accept explicit\n`--limit` values between the minimum and maximum bounds.",
+      "tags": [
+        "cli",
+        "content",
+        "json"
+      ],
+      "title": "List commands apply bounded defaults and accept explicit limits"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "news_default_editions",
+              "value": 1
+            },
+            {
+              "key": "empty_search_exit_code",
+              "value": 0
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Show only the latest edition when called without query terms"
+            },
+            {
+              "status": "passed",
+              "title": "Search older editions with multiple terms and keep only matching links"
+            },
+            {
+              "status": "passed",
+              "title": "Exit cleanly with an empty-match notice when no news edition matches"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CONTENT-NEWS",
+      "id_explicit": true,
+      "qualname": "test_news_shows_latest_by_default_and_filters_older_editions",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_content.py"
+      },
+      "status": "implemented",
+      "summary": "`fmind news` returns only the newest edition when unfiltered, searches older editions keeping only links\nmatching all terms, and exits cleanly when nothing matches.",
+      "tags": [
+        "cli",
+        "content"
+      ],
+      "title": "Daily news shows the latest edition by default and filters older editions by query"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "ambiguous_slug_max_listed",
+              "value": 10
+            },
+            {
+              "key": "missing_slug_exit_code",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Read a unique partial slug in both rendered terminal and `--raw` Markdown modes"
+            },
+            {
+              "status": "passed",
+              "title": "Refuse a missing dash-prefixed slug with a shell-safe `fmind search --` hint"
+            },
+            {
+              "status": "passed",
+              "title": "Refuse an ambiguous partial slug and truncate the candidate list"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CONTENT-READ",
+      "id_explicit": true,
+      "qualname": "test_read_resolves_partial_slugs_and_refuses_missing_or_ambiguous_slugs",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_content.py"
+      },
+      "status": "implemented",
+      "summary": "`fmind read` renders terminal prose or emits raw Markdown via `--raw`, suggests a shell-safe `fmind search`\ncommand on misses, and truncates long ambiguous slug lists.",
+      "tags": [
+        "cli",
+        "content"
+      ],
+      "title": "Article reading resolves unique partial slugs and fails cleanly on misses"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "unknown_tag_exit_code",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "List published tags and filter articles by multiple terms plus case-insensitive `--tag`"
+            },
+            {
+              "status": "passed",
+              "title": "Reject an unknown `--tag` with a one-line stderr error listing valid tags"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CONTENT-SEARCH",
+      "id_explicit": true,
+      "qualname": "test_search_matches_terms_and_tags_and_rejects_unknown_tag",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_content.py"
+      },
+      "status": "implemented",
+      "summary": "`fmind tags` prints `search --tag` hints, `fmind search` requires all query terms and matches `--tag`\ncase-insensitively, and an unknown `--tag` fails closed listing published tags.",
+      "tags": [
+        "cli",
+        "content"
+      ],
+      "title": "Article search matches terms and tags case-insensitively and rejects unknown tags"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 4,
+    "skipped": 0,
+    "todo": 0,
+    "total": 4
+  },
+  "description": "Default list limits, article search and reading, daily news filtering, and clean refusals.",
+  "schema_version": 1,
+  "slug": "content",
+  "title": "Content"
+}

@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from fmind import render
-from fmind.api import Profile
+from fmind import api, render
+from fmind.models import Profile
 
 
 def _captured(renderable: Any, *, color: bool = False) -> str:
@@ -41,7 +41,11 @@ def test_link_attaches_osc8_for_safe_schemes(document: Profile, url: str) -> Non
 )
 def test_link_omits_osc8_for_unsafe_or_whitespace_urls(document: Profile, url: str) -> None:
     document["services"] = [{**document["services"][0], "cta_url": url}]
-    rendered = _captured(render.hire(document), color=True)
+    # Render directly without Trimmed to prove _link itself never emits OSC 8 for unsafe URLs.
+    out = render.console(color=True)
+    with out.capture() as captured:
+        out.print(render.hire(document), crop=False)
+    rendered = captured.get()
     assert "\x1b]8;id=" not in rendered
     assert "\x1b[4m" in rendered
 
@@ -95,6 +99,26 @@ def test_article_body_uses_standard_ansi_slots_for_code() -> None:
     rendered = _captured(render.article_body("```python\ndef greet() -> str:\n    return 'hi'\n```\n"), color=True)
     assert "\x1b[34mdef\x1b[0m" in rendered
     assert "\x1b[94m" not in rendered
+
+
+@pytest.mark.parametrize("entity", ["&#x202e;", "&#8238;", "&#x2066;", "&rlm;", "&lrm;"])
+def test_markdown_rejects_html_entity_bidi_controls_but_allows_code_literals(document: Profile, entity: str) -> None:
+    with pytest.raises(api.FmindError, match="terminal control characters"):
+        render.article_body(f"# Heading\n\nSafe {entity}spoof\n")
+    document["biography"] = [f"Bio {entity}spoof"]
+    with pytest.raises(api.FmindError, match="terminal control characters"):
+        render.about(document)
+    # Code blocks keep entities literal and never emit raw bidi controls.
+    code_out = _captured(render.article_body(f"```html\n{entity}\n```\n"))
+    assert entity in code_out
+    assert not api.CONTROL_PATTERN.search(code_out)
+
+
+def test_trimmed_sink_rejects_raw_terminal_controls() -> None:
+    from rich.text import Text
+
+    with pytest.raises(api.FmindError, match="terminal control characters"):
+        _captured(Text("bad\u202etext"))
 
 
 @pytest.mark.parametrize("term", ["xterm-256color", "dumb"])

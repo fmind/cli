@@ -1,0 +1,234 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "force_color_emits_ansi",
+              "value": true
+            },
+            {
+              "key": "suppressed_color_emits_ansi",
+              "value": false
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Confirm `FORCE_COLOR=1` emits ANSI escapes without suppression"
+            },
+            {
+              "status": "passed",
+              "title": "Confirm `--no-color` and `NO_COLOR=1` strip all escapes while preserving content"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-COLOR",
+      "id_explicit": true,
+      "qualname": "test_no_color_and_env_suppress_ansi_under_force_color",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli.py"
+      },
+      "status": "implemented",
+      "summary": "Passing `--no-color` or setting `NO_COLOR` disables all terminal escape sequences even when `FORCE_COLOR=1`\nis set.",
+      "tags": [
+        "cli"
+      ],
+      "title": "Color suppression strips all ANSI escapes even when color is forced"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "whoami_featured_experiences",
+              "value": 1
+            },
+            {
+              "key": "bare_json_output_lines",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Run bare `fmind --no-color` and check identity, featured role, and help hint"
+            },
+            {
+              "status": "passed",
+              "title": "Run bare `fmind --json` and confirm single-line JSON with no help hint"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-IDENTITY",
+      "id_explicit": true,
+      "qualname": "test_bare_cli_renders_whoami_card_and_bare_json",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli.py"
+      },
+      "status": "implemented",
+      "summary": "Running `fmind` without a subcommand renders the `whoami` card with the featured role and a `fmind --help`\nfooter, while bare `fmind --json` emits compact single-line JSON without the footer.",
+      "tags": [
+        "cli"
+      ],
+      "title": "Bare invocation renders the identity card and omits hints in JSON mode"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "piped_json_lines",
+              "value": 1
+            },
+            {
+              "key": "ansi_escapes_in_json",
+              "value": false
+            },
+            {
+              "key": "json_overrides_raw_flag",
+              "value": true
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Emit compact single-line JSON before the subcommand under `FORCE_COLOR=1` with pass-through fields"
+            },
+            {
+              "status": "passed",
+              "title": "Emit compact single-line JSON after `read --raw` under `--color`"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-JSON",
+      "id_explicit": true,
+      "qualname": "test_piped_json_preserves_extra_fields_overrides_raw_and_omits_ansi",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli.py"
+      },
+      "status": "implemented",
+      "summary": "`--json` works before or after subcommands, preserves unknown upstream fields, overrides `read --raw`, and\nnever emits ANSI escape sequences even when color is forced.",
+      "tags": [
+        "cli",
+        "json"
+      ],
+      "title": "Piped JSON output is compact, preserves extra fields, and overrides raw mode"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "uses_local_cache",
+              "value": false
+            },
+            {
+              "key": "live_endpoints",
+              "value": [
+                "/api/profile",
+                "/api/news",
+                "/articles/<slug>.md"
+              ]
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Mutate `/api/profile` and verify `fmind experiences` updates immediately"
+            },
+            {
+              "status": "passed",
+              "title": "Mutate `/api/news` and verify `fmind news` updates immediately"
+            },
+            {
+              "status": "passed",
+              "title": "Mutate `/articles/newer.md` and verify `fmind read` updates immediately"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-LIVE",
+      "id_explicit": true,
+      "qualname": "test_live_origin_has_no_local_cache",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli.py"
+      },
+      "status": "implemented",
+      "summary": "Changes to `/api/profile`, `/api/news`, and article Markdown at `FMIND_PROFILE_URL` appear immediately on the\nnext command with no refresh flag.",
+      "tags": [
+        "cli"
+      ],
+      "title": "Commands fetch live origin data with no local cache"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "version_exit_code",
+              "value": 0
+            },
+            {
+              "key": "requires_network",
+              "value": false
+            }
+          ],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-VERSION",
+      "id_explicit": true,
+      "qualname": "test_version_flag_stays_offline",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_cli.py"
+      },
+      "status": "implemented",
+      "summary": "Passing `--version` prints the installed `fmind` package version and exits cleanly without reading\n`FMIND_PROFILE_URL`.",
+      "tags": [
+        "cli"
+      ],
+      "title": "Version output works offline without contacting the origin"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 5,
+    "skipped": 0,
+    "todo": 0,
+    "total": 5
+  },
+  "description": "Identity card, offline version, live origin fetching, JSON piping, and terminal color control.",
+  "schema_version": 1,
+  "slug": "cli",
+  "title": "CLI"
+}

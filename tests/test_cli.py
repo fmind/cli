@@ -1,18 +1,14 @@
 """Command surface: every section renders, JSON passthrough, and error handling."""
 
 import json
-import os
 import re
 import shlex
-import signal
-import subprocess
 import sys
 from importlib.metadata import distribution, version
 from pathlib import Path
-from typing import Any, Self
+from typing import Any
 
 import pytest
-from markdown_it import MarkdownIt
 from rich.text import Text
 from typer.testing import CliRunner
 
@@ -30,21 +26,14 @@ def test_installed_metadata_declares_the_license() -> None:
 def test_readme_links_and_assets_resolve_for_pypi() -> None:
     root = Path(__file__).parent.parent
     readme = (root / "README.md").read_text(encoding="utf-8")
-    tokens = MarkdownIt().parse(readme)
+    # Strip fenced and inline code so examples are not mistaken for Markdown links.
+    prose = re.sub(r"```.*?```|`[^`]*`", "", readme, flags=re.DOTALL)
     links = [
-        str(child.attrGet("src" if child.type == "image" else "href"))
-        for token in tokens
-        if token.type == "inline"
-        for child in token.children or []
-        if child.type in {"link_open", "image"}
+        *re.findall(r"\]\(([^)\s]+)", prose),
+        *re.findall(r'\b(?:href|src)="([^"]+)"', prose),
     ]
-    links += [
-        link
-        for token in tokens
-        if token.type == "html_block"
-        for link in re.findall(r'\b(?:href|src)="([^"]+)"', token.content)
-    ]
-    assert links
+    assert "https://github.com/fmind/cli/actions/workflows/ci.yml" in links
+    assert "https://pypi.org/project/fmind/" in links
     for link in links:
         assert link.startswith("https://"), f"PyPI cannot resolve relative README link {link}"
         bare = link.partition("?")[0].partition("#")[0]
@@ -74,9 +63,7 @@ SECTIONS = [
 ]
 
 
-@pytest.fixture(autouse=True)
-def _served(offline: None) -> None:
-    """Every test in this module renders the fixture document."""
+pytestmark = pytest.mark.usefixtures("offline")
 
 
 @pytest.mark.parametrize("section", SECTIONS)
@@ -440,7 +427,10 @@ def test_json_escapes_controls_in_unvalidated_fields(document: dict[str, Any]) -
     assert json.loads(result.stdout)["metadata"]["future"] == "x\x9b2J\x7f\u202e"
 
 
-@pytest.mark.parametrize("args", [["--json", "read", "newer"], ["--json", "read", "newer", "--raw"]])
+@pytest.mark.parametrize(
+    "args",
+    [["--json", "read", "newer"], ["read", "newer", "--json"], ["--json", "read", "newer", "--raw"]],
+)
 def test_json_read_carries_the_markdown_and_beats_raw(document: dict[str, Any], args: list[str]) -> None:
     # An index field named like the body must not replace the fetched Markdown.
     document["articles"][0]["markdown"] = "https://example.test/articles/newer.md"
@@ -453,8 +443,9 @@ def test_json_read_carries_the_markdown_and_beats_raw(document: dict[str, Any], 
     assert payload["title"] == "Newer"
 
 
-def test_json_search_is_machine_readable() -> None:
-    payload = json.loads(runner.invoke(app, ["--json", "search", "older"]).output)
+@pytest.mark.parametrize("args", [["--json", "search", "older"], ["search", "older", "--json"]])
+def test_json_search_is_machine_readable(args: list[str]) -> None:
+    payload = json.loads(runner.invoke(app, args).output)
     assert [item["slug"] for item in payload] == ["older"]
 
 
@@ -488,13 +479,6 @@ def test_json_output_is_compact_on_pipes_and_indented_on_tty(monkeypatch: pytest
     tty_out = "".join(captured)
     assert len(tty_out.splitlines()) > 1
     assert json.loads(tty_out) == json.loads(piped.stdout)
-
-
-def test_version_exits_before_any_fetch() -> None:
-    result = runner.invoke(app, ["--version"])
-    assert result.exit_code == 0
-    assert result.stdout == f"fmind {version('fmind')}\n"
-    assert not result.stderr
 
 
 def test_module_entrypoint_runs_the_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -569,21 +553,6 @@ def test_json_experiences_are_the_website_section(document: dict[str, Any]) -> N
     assert json.loads(result.stdout) == document["experience"]
 
 
-@pytest.mark.parametrize("command", [["search", "older"], ["read", "newer"], ["read", "newer", "--raw"]])
-def test_article_commands_accept_trailing_json(command: list[str]) -> None:
-    result = runner.invoke(app, [*command, "--json"])
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)
-    assert result.stderr == ""
-
-
-def test_json_option_does_not_leak_between_invocations() -> None:
-    assert runner.invoke(app, ["experiences", "--json"]).exit_code == 0
-    plain = runner.invoke(app, ["experiences"])
-    assert plain.exit_code == 0
-    assert not plain.stdout.startswith("[")
-
-
 @pytest.mark.parametrize("command", [["experiences"], ["experiences", "--json"]])
 def test_malformed_profile_is_a_one_line_error(monkeypatch: pytest.MonkeyPatch, command: list[str]) -> None:
     monkeypatch.setattr("fmind.api._download", lambda *_args: b'{"metadata": {}}')
@@ -608,10 +577,6 @@ def test_invalid_usage_exits_without_data(command: list[str]) -> None:
 def test_colour_flags_control_ansi_and_never_pollute_json() -> None:
     result = runner.invoke(app, ["--no-color", "experiences"])
     assert "\x1b" not in result.stdout
-    forced_no_color = runner.invoke(app, ["--no-color", "whoami"], env={"FORCE_COLOR": "1", "TERM": "xterm-256color"})
-    assert "\x1b" not in forced_no_color.stdout
-    env_no_color = runner.invoke(app, ["whoami"], env={"FORCE_COLOR": "1", "NO_COLOR": "1", "TERM": "xterm-256color"})
-    assert "\x1b" not in env_no_color.stdout
     coloured = runner.invoke(app, ["--color", "experiences"])
     assert "\x1b[" in coloured.stdout
     json_result = runner.invoke(app, ["--color", "experiences", "--json"])
@@ -705,12 +670,22 @@ def test_redirected_output_has_no_trailing_whitespace(section: str, colour: str)
         assert Text.from_ansi(line).plain == Text.from_ansi(line).plain.rstrip()
 
 
-def test_long_links_stay_on_one_line(document: dict[str, Any]) -> None:
+def test_long_links_stay_on_one_line(document: dict[str, Any], news_archive: dict[str, Any]) -> None:
     url = "https://example.test/" + "a" * 150
     document["services"][1]["cta_url"] = url
     result = runner.invoke(app, ["--no-color", "hire"], terminal_width=40)
     assert result.exit_code == 0, result.output
     assert url in result.stdout.splitlines()
+
+    document["metadata"]["site_url"] = url
+    articles_res = runner.invoke(app, ["--no-color", "articles"], terminal_width=40)
+    assert articles_res.exit_code == 0, articles_res.output
+    assert any(f"{url}/articles/" in line for line in articles_res.stdout.splitlines())
+
+    news_archive["url"] = f"{url}/news/"
+    news_res = runner.invoke(app, ["--no-color", "news"], terminal_width=40)
+    assert news_res.exit_code == 0, news_res.output
+    assert any(f"{url}/news/" in line for line in news_res.stdout.splitlines())
 
 
 @pytest.mark.parametrize("command", [[], ["whoami"]])
@@ -758,259 +733,13 @@ def test_closed_reader_ends_quietly(
     assert capsys.readouterr().err == ""
 
 
-class _TtyStream:
-    """An interactive stream stand-in for TTY and pager contract tests."""
-
-    encoding = "utf-8"
-
-    def __init__(self, *, is_tty: bool = True) -> None:
-        self._is_tty = is_tty
-        self.chunks: list[str] = []
-
-    def isatty(self) -> bool:
-        return self._is_tty
-
-    def write(self, text: str) -> int:
-        self.chunks.append(text)
-        return len(text)
-
-    def flush(self) -> None:
-        pass
-
-    @property
-    def text(self) -> str:
-        return "".join(self.chunks)
-
-
-class _Pager:
-    """A pager process: records its input and exits with `code`, or is interrupted first."""
-
-    def __init__(
-        self,
-        command: list[str],
-        *,
-        code: int = 0,
-        interrupt: bool = False,
-        interrupt_close: bool = False,
-        quit_early: bool = False,
-        has_stdin: bool = True,
-        **kwargs: Any,
-    ) -> None:
-        self.command = command
-        self.kwargs = kwargs
-        self.code = code
-        self.interrupt = interrupt
-        self.interrupt_close = interrupt_close
-        self.quit_early = quit_early
-        self.written = b""
-        self.waits = 0
-        self.stdin = self if has_stdin else None
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        if self.interrupt_close:
-            raise KeyboardInterrupt
-
-    def write(self, data: bytes) -> int:
-        if self.interrupt:
-            # Ctrl-C while blocked on a full pipe, as when less waits at its prompt.
-            raise KeyboardInterrupt
-        if self.quit_early:
-            raise BrokenPipeError(32, "Broken pipe")
-        self.written += data
-        return len(data)
-
-    def wait(self) -> int:
-        self.waits += 1
-        if self.interrupt and self.waits == 1:
-            raise KeyboardInterrupt
-        return self.code
-
-    def kill(self) -> None:
-        raise AssertionError("a killed pager leaves the terminal in raw mode")
-
-
-def _setup_tty_pager(monkeypatch: pytest.MonkeyPatch, popen: Any) -> _TtyStream:
-    tty = _TtyStream()
-    monkeypatch.setattr(sys, "stdin", tty)
-    monkeypatch.setattr(sys, "stdout", tty)
-    monkeypatch.setenv("TERM", "xterm-256color")
-    # Isolate in-process tests from curses' one-shot process-global setupterm state.
-    monkeypatch.setattr("curses.setupterm", lambda: None)
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr("subprocess.Popen", popen)
-    return tty
-
-
-def _run_standalone(args: list[str]) -> int | str | None:
-    with pytest.raises(SystemExit) as exited:
-        app(args, standalone_mode=True)
-    return exited.value.code
-
-
-def test_pager_is_used_only_for_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    pagers: list[_Pager] = []
-
-    def popen(command: list[str], **kwargs: Any) -> _Pager:
-        pagers.append(_Pager(command, **kwargs))
-        return pagers[-1]
-
-    tty = _setup_tty_pager(monkeypatch, popen)
-    monkeypatch.setenv("PAGER", "less -S")
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert [p.command for p in pagers] == [["less", "-S"]]
-    assert "The body of the article." in pagers[0].written.decode()
-    assert pagers[0].kwargs["env"]["LESS"] == "FRX"
-    assert pagers[0].kwargs["stdin"] == subprocess.PIPE
-    assert pagers[0].kwargs["stderr"] == subprocess.DEVNULL
-    assert tty.text == ""
-
-    monkeypatch.delenv("PAGER")
-    monkeypatch.setenv("LESS", "-S")
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert pagers[-1].command == ["less"]
-    assert pagers[-1].kwargs["env"]["LESS"] == "-S"
-
-    pagers.clear()
-    for disabled in ("", "cat", "/bin/cat", "'unbalanced"):
-        monkeypatch.setenv("PAGER", disabled)
-        assert _run_standalone(["--color", "read", "newer"]) == 0
-    monkeypatch.delenv("PAGER")
-    for term in ("dumb", ""):
-        monkeypatch.setenv("TERM", term)
-        assert _run_standalone(["--color", "read", "newer"]) == 0
-    monkeypatch.delenv("TERM")
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr("shutil.which", lambda _name: None)
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert pagers == [], "disabled PAGER, missing TERM, dumb TERM, or missing binary must print directly"
-    assert "The body of the article." in tty.text
-
-
-def test_pager_needs_a_terminal_it_can_drive(monkeypatch: pytest.MonkeyPatch) -> None:
-    import curses
-
-    pagers: list[_Pager] = []
-
-    def popen(command: list[str], **kwargs: Any) -> _Pager:
-        pagers.append(_Pager(command, **kwargs))
-        return pagers[-1]
-
-    def unknown(*_args: object) -> None:
-        raise curses.error("setupterm: could not find terminal")
-
-    _setup_tty_pager(monkeypatch, popen)
-    monkeypatch.setenv("TERM", "xterm-nosuchterm")
-    monkeypatch.setattr(curses, "setupterm", unknown)
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert pagers == []
-
-    monkeypatch.setitem(sys.modules, "curses", None)
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert len(pagers) == 1, "without curses (Windows), TERM is trusted"
-
-
-@pytest.mark.parametrize(
-    ("term", "expected"), [("xterm-256color", True), ("xterm-nosuchterm", False), ("unknown", False)]
-)
-def test_pager_checks_the_terminfo_database(document: dict[str, Any], term: str, expected: bool) -> None:
-    # A fresh interpreter: curses keeps the first terminal it sets up for the whole process.
-    # `unknown` is in terminfo, but generic; less would wait at a hidden prompt for it too.
-    script = (
-        "import json, shutil, subprocess, sys\n"
-        "from fmind import api\n"
-        "from fmind.cli import app\n"
-        "doc = json.loads(sys.argv[1])\n"
-        "api.load_profile = lambda: doc\n"
-        "api.load_article = lambda _slug: '# Newer\\n\\nBody\\n'\n"
-        "paged = []\n"
-        "class Tty:\n"
-        "    encoding = 'utf-8'\n"
-        "    isatty = lambda self: True\n"
-        "    fileno = lambda self: 1\n"
-        "    write = lambda self, s: len(s)\n"
-        "    flush = lambda self: None\n"
-        "class Pager:\n"
-        "    stdin = None\n"
-        "    wait = lambda self: 0\n"
-        "def fake_popen(cmd, **_kw):\n"
-        "    paged.append(cmd)\n"
-        "    return Pager()\n"
-        "sys.stdin = Tty()\n"
-        "real_out = sys.stdout\n"
-        "sys.stdout = Tty()\n"
-        "shutil.which = lambda n: f'/usr/bin/{n}'\n"
-        "subprocess.Popen = fake_popen\n"
-        "app(['--color', 'read', 'newer'], standalone_mode=False)\n"
-        "real_out.write(f'{bool(paged)}\\n')\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", script, json.dumps(document)],
-        env={**os.environ, "TERM": term, "PAGER": "less"},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=15,
-        check=True,
-    )
-    assert result.stdout == f"{expected}\n"
-
-
-@pytest.mark.parametrize("ending", ["interrupt", "interrupt_close", "quit_early", "no_stdin"])
-def test_pager_owns_the_terminal_until_it_quits(monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
-    kwargs = {"has_stdin": False} if ending == "no_stdin" else {ending: True}
-    pager = _Pager(["less"], **kwargs)
-    _setup_tty_pager(monkeypatch, lambda _command, **_kwargs: pager)
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    # After Ctrl-C (during write or close) or early quit, wait for the pager to restore the terminal.
-    assert pager.waits == (2 if ending == "interrupt" else 1)
-
-
-@pytest.mark.parametrize("code", [-signal.SIGINT, 128 + signal.SIGINT])
-def test_pager_sigint_exit_propagates_interrupt(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], code: int
-) -> None:
-    pager = _Pager(["more"], code=code)
-    _setup_tty_pager(monkeypatch, lambda _command, **_kwargs: pager)
-    assert _run_standalone(["--color", "read", "newer"]) == 130
-    assert capsys.readouterr().err == ""
-
-
-@pytest.mark.parametrize("failure", ["launch", "exit"])
-def test_pager_failures_are_safe_errors(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
-) -> None:
-    error = OSError("private launch diagnostic")
-
-    def popen(command: list[str], **kwargs: Any) -> _Pager:
-        if failure == "launch":
-            raise error
-        return _Pager(command, code=1, **kwargs)
-
-    tty = _setup_tty_pager(monkeypatch, popen)
-    assert _run_standalone(["--color", "read", "newer"]) == 1
-    assert tty.text == ""
-    assert capsys.readouterr().err == "fmind: could not display the article with PAGER; check PAGER or use PAGER=cat\n"
-
-
-def test_only_read_pages_on_an_interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    pagers: list[_Pager] = []
-
-    def popen(command: list[str], **kwargs: Any) -> _Pager:
-        pagers.append(_Pager(command, **kwargs))
-        return pagers[-1]
-
-    tty = _setup_tty_pager(monkeypatch, popen)
-    assert _run_standalone(["--color", "whoami"]) == 0
-    assert pagers == [], "non-read commands never invoke the pager"
-    assert "Alex Example" in tty.text
-
-    tty.chunks.clear()
-    assert _run_standalone(["--color", "read", "newer"]) == 0
-    assert len(pagers) == 1
-    assert "The body of the article." in pagers[0].written.decode()
-    assert "The body of the article." not in tty.text
+def test_render_time_control_error_reports_one_line_stderr(document: dict[str, Any]) -> None:
+    """HTML-entity controls decoded during Markdown rendering fail closed inside `_emit`."""
+    document["biography"] = ["Safe &#x202e;spoof"]
+    result = runner.invoke(app, ["--no-color", "about"])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("fmind: ")
+    assert "terminal control characters" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.splitlines()) == 1

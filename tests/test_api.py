@@ -12,13 +12,13 @@ import urllib.error
 import urllib.request
 import urllib.response
 from collections.abc import Callable, Generator
-from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
 import fmind
 from fmind import api
+from tests.conftest import loopback_server
 
 _REAL_OPENER_OPEN = urllib.request.OpenerDirector.open
 
@@ -43,18 +43,12 @@ def _loopback_server(
         def do_GET(self) -> None:
             handler(self)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             del format, args
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    with loopback_server(_Handler) as base:
+        yield base
 
 
 @pytest.mark.usefixtures("offline")
@@ -62,25 +56,6 @@ def test_every_call_fetches_the_current_profile(document: dict[str, Any]) -> Non
     assert api.load_profile() == document
     document["experience"][0]["company"] = "Changed upstream"
     assert api.load_profile()["experience"][0]["company"] == "Changed upstream"
-
-
-@pytest.mark.usefixtures("offline")
-def test_old_cache_is_never_used_or_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]
-) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    old_cache = tmp_path / "fmind" / "profile.json"
-    old_cache.parent.mkdir()
-    old_cache.write_text('{"metadata": {"name": "obsolete"}}', encoding="utf-8")
-    assert api.load_profile() == document
-    assert "obsolete" in old_cache.read_text(encoding="utf-8")
-
-    def fail(*_args: object) -> bytes:
-        raise api.FmindError("no route to host")
-
-    monkeypatch.setattr("fmind.api._download", fail)
-    with pytest.raises(api.FmindError, match="no route"):
-        api.load_profile()
 
 
 def test_environment_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]) -> None:
@@ -122,8 +97,6 @@ def test_rejects_invalid_json(payload: bytes) -> None:
 
 @pytest.mark.parametrize("extra", [0, 1])
 def test_bounds_the_nesting_that_json_output_forwards(document: dict[str, Any], extra: int) -> None:
-    # A future field inside a section: "future" sits two levels down, so its own
-    # lists reach exactly MAX_DEPTH, or one level past it.
     nested: list[Any] = []
     for _ in range(api.MAX_DEPTH - 2 + extra):
         nested = [nested]
@@ -198,6 +171,8 @@ def test_optional_thesis_links_are_validated(document: dict[str, Any]) -> None:
     document["thesis"]["links"] = [{"label": "Missing URL"}]
     with pytest.raises(api.FmindError, match=r"thesis\.links"):
         api.parse_profile(json.dumps(document).encode())
+    document["thesis"]["links"] = None
+    assert api.parse_profile(json.dumps(document).encode()) == document
     del document["thesis"]["links"]
     document["future_section"] = {"new": "content"}
     assert api.parse_profile(json.dumps(document).encode()) == document
@@ -210,6 +185,8 @@ def test_optional_project_repo_is_validated(document: dict[str, Any]) -> None:
     document["open_source"][0]["repo"] = "https://code.example.test/\x1b[2J"
     with pytest.raises(api.FmindError, match=r"terminal control characters at profile\.open_source\[0\]\.repo"):
         api.parse_profile(json.dumps(document).encode())
+    document["open_source"][0]["repo"] = None
+    assert api.parse_profile(json.dumps(document).encode()) == document
     document["open_source"][0]["repo"] = "https://code.example.test/repo"
     assert api.parse_profile(json.dumps(document).encode()) == document
 
@@ -291,6 +268,7 @@ def test_transport_revalidates_http_caches_and_bounds_reads(monkeypatch: pytest.
     reads = 0
 
     class TrackedResponse(_Response):
+        @override
         def read1(self, size: int | None = -1, /) -> bytes:
             nonlocal reads
             reads += 1
@@ -300,7 +278,7 @@ def test_transport_revalidates_http_caches_and_bounds_reads(monkeypatch: pytest.
         assert request.get_header("Cache-control") == "no-cache"
         assert request.get_header("Accept") == "text/markdown"
         assert request.get_header("User-agent").startswith("fmind/")
-        assert timeout == 15.0
+        assert 0 < timeout <= 15.0
         return TrackedResponse(b"# Article", {"Content-Length": "9"})
 
     monkeypatch.setattr("fmind.api._open", open_url)
@@ -355,6 +333,26 @@ def test_loopback_redirects_follow_safe_targets_and_reject_unsafe(
                 "https://user:secret@example.test/profile",  # betterleaks:allow (synthetic credential)
             )
             req.end_headers()
+        elif req.path == "/unsafe-malformed":
+            req.send_response(302)
+            req.send_header("Location", "http://[bad/api/profile")
+            req.end_headers()
+        elif req.path.startswith("/hop/"):
+            hop = int(req.path.removeprefix("/hop/"))
+            req.send_response(302)
+            req.send_header("Location", f"/hop/{hop + 1}")
+            req.send_header("Content-Length", "0")
+            req.end_headers()
+        elif req.path == "/loop":
+            req.send_response(302)
+            req.send_header("Location", "/loop")
+            req.send_header("Content-Length", "0")
+            req.end_headers()
+        elif req.path in {"/cycle-a", "/cycle-b"}:
+            req.send_response(302)
+            req.send_header("Location", "/cycle-b" if req.path == "/cycle-a" else "/cycle-a")
+            req.send_header("Content-Length", "0")
+            req.end_headers()
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", _REAL_OPENER_OPEN)
     with _loopback_server(handle) as base:
@@ -368,19 +366,40 @@ def test_loopback_redirects_follow_safe_targets_and_reject_unsafe(
             ("/unsafe-file", "HTTP 302"),
             ("/unsafe-ftp", "unsafe URL"),
             ("/unsafe-cred", "unsafe URL"),
+            ("/unsafe-malformed", "unsafe URL"),
         ):
             monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}{path}")
             with pytest.raises(api.FmindError, match=pattern) as caught:
                 api.load_profile()
             assert "secret" not in str(caught.value)
 
+        seen_headers.clear()
+        monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}/hop/0")
+        with pytest.raises(api.FmindError, match="HTTP 302"):
+            api.load_profile()
+        assert len(seen_headers) == 4, "redirects must cap at 3 hops after the initial request"
 
+        seen_headers.clear()
+        monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}/loop")
+        with pytest.raises(api.FmindError, match="HTTP 302"):
+            api.load_profile()
+        assert len(seen_headers) == 2, "self-loop must stop on the first repeated redirect"
+
+        seen_headers.clear()
+        monkeypatch.setenv("FMIND_PROFILE_URL", f"{base}/cycle-a")
+        with pytest.raises(api.FmindError, match="HTTP 302"):
+            api.load_profile()
+        assert len(seen_headers) == 3, "2-URL redirect cycle must stop on the first repeated target"
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_opener_blocks_https_downgrade_strips_auth_and_skips_redirect_body_drain(
-    monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, Any], status: int
 ) -> None:
     """Exercise the real urllib opener wired in fmind.api end-to-end across HTTPS redirects."""
 
     class _UntouchedBody(_Response):
+        @override
         def read(self, _size: int | None = -1, /) -> bytes:
             raise AssertionError("redirect body must not be drained into memory")
 
@@ -390,18 +409,12 @@ def test_opener_blocks_https_downgrade_strips_auth_and_skips_redirect_body_drain
     profile_bytes = json.dumps(document).encode()
     next_location = "https://www.example.test/profile"
 
-    def request_with_auth(url: str, *args: Any, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
-        merged = (
-            {
-                **(headers or {}),
-                "Authorization": "Bearer secret",
-                "Proxy-Authorization": "Basic secret",
-                "Cookie": "session=secret",
-            }
-            if not sent_requests
-            else (headers or {})
-        )
-        return real_request(url, *args, headers=merged, **kwargs)
+    def request_with_auth(url: str, *args: Any, **kwargs: Any) -> urllib.request.Request:
+        req = real_request(url, *args, **kwargs)
+        req.add_header("Authorization", "Bearer synthetic")
+        req.add_header("Proxy-Authorization", "Basic synthetic")
+        req.add_unredirected_header("Cookie", "session=synthetic")
+        return req
 
     def fake_https_open(_self: object, req: urllib.request.Request) -> urllib.response.addinfourl:
         sent_requests.append(req)
@@ -410,7 +423,7 @@ def test_opener_blocks_https_downgrade_strips_auth_and_skips_redirect_body_drain
             hdrs["Location"] = next_location
             fp = _UntouchedBody(b"x" * 1024)
             redirect_fps.append(fp)
-            return urllib.response.addinfourl(fp, hdrs, req.full_url, code=302)
+            return urllib.response.addinfourl(fp, hdrs, req.full_url, code=status)
         hdrs = http.client.HTTPMessage()
         hdrs["Content-Length"] = str(len(profile_bytes))
         return urllib.response.addinfourl(_Response(profile_bytes), hdrs, req.full_url, code=200)
@@ -423,43 +436,128 @@ def test_opener_blocks_https_downgrade_strips_auth_and_skips_redirect_body_drain
     assert api.load_profile() == document
     assert redirect_fps[-1].closed
     assert len(sent_requests) == 2
-    followed = sent_requests[1]
-    assert followed.full_url == "https://www.example.test/profile"
-    lower_headers = {k.lower() for k in (*followed.headers, *followed.unredirected_hdrs)}
-    assert not (lower_headers & {"authorization", "proxy-authorization", "cookie"})
-    assert followed.get_header("Accept") == "application/json"
+    assert sent_requests[1].full_url == "https://www.example.test/profile"
+    assert sent_requests[1].get_header("Accept") == "application/json"
+    for secret_header in ("Authorization", "Proxy-authorization", "Cookie"):
+        assert sent_requests[1].get_header(secret_header) is None
 
     next_location = "http://www.example.test/profile"
     with pytest.raises(api.FmindError, match="HTTPS to plain HTTP"):
         api.load_profile()
     assert redirect_fps[-1].closed
 
+    next_location = "http://[bad/api/profile"
+    with pytest.raises(api.FmindError, match="unsafe URL"):
+        api.load_profile()
+    assert redirect_fps[-1].closed
+
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "expected"),
     [
-        urllib.error.HTTPError("https://example.test", 503, "maintenance", email.message.Message(), _Response(b"err")),
-        urllib.error.URLError("private transport detail"),
-        TimeoutError("private timeout detail"),
-        http.client.IncompleteRead(b"private partial body"),
-        ValueError("private malformed URL detail"),
+        (
+            urllib.error.HTTPError(
+                "https://example.test", 503, "maintenance", email.message.Message(), _Response(b"err")
+            ),
+            "HTTP 503",
+        ),
+        (urllib.error.URLError("private transport detail"), "could not read the website"),
+        (urllib.error.URLError(TimeoutError("private connect timeout")), "timed out"),
+        (TimeoutError("private timeout detail"), "timed out"),
+        (http.client.IncompleteRead(b"private partial body"), "could not read the website"),
+        (ValueError("private malformed URL detail"), "could not read the website"),
     ],
 )
 def test_transport_errors_are_safe_keep_the_cause_and_close_http_error(
-    monkeypatch: pytest.MonkeyPatch, error: Exception
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: str
 ) -> None:
     def fail(*_args: object, **_kwargs: object) -> bytes:
         raise error
 
     monkeypatch.setattr("fmind.api._open", fail)
-    with pytest.raises(api.FmindError) as caught:
+    with pytest.raises(api.FmindError, match=expected) as caught:
         api.load_profile()
     assert caught.value.__cause__ is error
     assert "private" not in str(caught.value)
     if isinstance(error, urllib.error.HTTPError):
-        assert "HTTP 503" in str(caught.value)
         assert error.fp is not None
         assert error.fp.closed
+
+
+@pytest.mark.parametrize("blocked_phase", ["open", "body"])
+def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, blocked_phase: str) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    closed = threading.Event()
+
+    class Response(_Response):
+        @override
+        def read1(self, size: int | None = -1, /) -> bytes:
+            if blocked_phase == "body":
+                entered.set()
+                release.wait(5)
+            return super().read1(size)
+
+        @override
+        def close(self) -> None:
+            super().close()
+            closed.set()
+
+    def open_url(*_args: object, **_kwargs: object) -> Response:
+        if blocked_phase == "open":
+            entered.set()
+            release.wait(5)
+        return Response(b"# Article")
+
+    real_thread = threading.Thread
+
+    class _SyncThread(real_thread):
+        @override
+        def start(self) -> None:
+            super().start()
+            assert entered.wait(5), "the worker must reach the blocked I/O phase"
+
+    monkeypatch.setattr("fmind.api._open", open_url)
+    monkeypatch.setattr(api.threading, "Thread", _SyncThread)
+    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 0.05)
+    try:
+        with pytest.raises(api.FmindError, match="timed out"):
+            api.load_article("newer")
+        assert entered.is_set(), "the worker must reach the blocked I/O phase"
+        assert not closed.is_set(), "the caller returned before blocked I/O completed"
+    finally:
+        release.set()
+        assert closed.wait(5), "the worker must close the response once blocking I/O returns"
+
+
+def test_expired_worker_does_not_start_network_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    main_thread = threading.current_thread()
+    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(api.time, "monotonic", lambda: 0.0 if threading.current_thread() is main_thread else 2.0)
+    with pytest.raises(api.FmindError, match="timed out") as caught:
+        api.load_article("newer")
+    assert isinstance(caught.value.__cause__, TimeoutError)
+
+
+def test_download_stops_a_progressing_body_at_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+    main_thread = threading.current_thread()
+
+    class SlowResponse(_Response):
+        @override
+        def read1(self, _size: int | None = -1, /) -> bytes:
+            nonlocal now
+            now += 0.4
+            return super().read1(1)
+
+    response = SlowResponse(b"a slowly progressing response")
+    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: response)
+    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(api.time, "monotonic", lambda: 0.0 if threading.current_thread() is main_thread else now)
+    with pytest.raises(api.FmindError, match="timed out") as caught:
+        api.load_article("newer")
+    assert isinstance(caught.value.__cause__, TimeoutError)
+    assert response.closed
 
 
 @pytest.mark.parametrize("length", ["4", "20", "invalid", "-1"])
@@ -512,79 +610,6 @@ def test_rejects_invalid_unicode_everywhere(document: dict[str, Any], location: 
 def test_accepts_valid_surrogate_pairs(document: dict[str, Any]) -> None:
     document["metadata"]["name"] = "Example 🐍"
     assert api.parse_profile(json.dumps(document).encode()) == document
-
-
-@pytest.mark.parametrize("blocked_phase", ["open", "body"])
-def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, blocked_phase: str) -> None:
-    entered = threading.Event()
-    release = threading.Event()
-    closed = threading.Event()
-
-    class Response(_Response):
-        def read1(self, size: int | None = -1, /) -> bytes:
-            if blocked_phase == "body":
-                entered.set()
-                release.wait(5)
-            return super().read1(size)
-
-        def close(self) -> None:
-            super().close()
-            closed.set()
-
-    def open_url(*_args: object, **_kwargs: object) -> Response:
-        if blocked_phase == "open":
-            entered.set()
-            release.wait(5)
-        return Response(b"# Article")
-
-    real_thread = threading.Thread
-
-    class _SyncThread(real_thread):
-        def start(self) -> None:
-            super().start()
-            assert entered.wait(5), "the worker must reach the blocked I/O phase"
-
-    monkeypatch.setattr("fmind.api._open", open_url)
-    monkeypatch.setattr(api.threading, "Thread", _SyncThread)
-    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 0.05)
-    try:
-        with pytest.raises(api.FmindError, match="timed out"):
-            api.load_article("newer")
-        assert entered.is_set(), "the worker must reach the blocked I/O phase"
-        assert not closed.is_set(), "the caller returned before blocked I/O completed"
-    finally:
-        release.set()
-        assert closed.wait(5), "the worker must close the response once blocking I/O returns"
-
-
-def test_worker_stops_a_progressing_body_at_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    now = 0.0
-
-    class Response(_Response):
-        def read1(self, _size: int | None = -1, /) -> bytes:
-            nonlocal now
-            now += 0.4
-            return super().read1(1)
-
-    response = Response(b"a slowly progressing response")
-    monkeypatch.setattr("fmind.api._open", lambda *_args, **_kwargs: response)
-    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
-    monkeypatch.setattr(api.time, "monotonic", lambda: now)
-    with pytest.raises(api.FmindError, match="timed out") as caught:
-        api.load_article("newer")
-    assert isinstance(caught.value.__cause__, TimeoutError)
-    assert response.closed
-
-
-def test_expired_worker_does_not_start_network_io(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Main thread sees t=0 (deadline=1.0, waits cleanly); worker sees t=2.0 (already expired).
-    # The autouse network boundary fails if the worker still opens a request.
-    main_thread = threading.current_thread()
-    monkeypatch.setattr(api, "TIMEOUT_SECONDS", 1.0)
-    monkeypatch.setattr(api.time, "monotonic", lambda: 0.0 if threading.current_thread() is main_thread else 2.0)
-    with pytest.raises(api.FmindError, match="timed out") as caught:
-        api.load_article("newer")
-    assert isinstance(caught.value.__cause__, TimeoutError)
 
 
 def test_news_follows_the_profile_origin(monkeypatch: pytest.MonkeyPatch, news_archive: dict[str, Any]) -> None:

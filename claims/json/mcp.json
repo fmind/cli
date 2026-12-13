@@ -1,0 +1,266 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {
+            "mode": "auto"
+          },
+          "reason": null,
+          "records": [
+            {
+              "key": "forwards_server_instructions",
+              "value": true
+            },
+            {
+              "key": "forwarded_tools_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_resources_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_templates_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_prompts_count",
+              "value": 1
+            },
+            {
+              "key": "stderr_bytes",
+              "value": 0
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Verify forwarded instructions plus list and call remote tools"
+            },
+            {
+              "status": "passed",
+              "title": "List and read remote resources and templates"
+            },
+            {
+              "status": "passed",
+              "title": "List and render remote prompts"
+            },
+            {
+              "status": "passed",
+              "title": "Verify zero warnings and empty stderr after bridge shutdown"
+            }
+          ]
+        },
+        {
+          "params": {
+            "mode": "legacy"
+          },
+          "reason": null,
+          "records": [
+            {
+              "key": "forwards_server_instructions",
+              "value": true
+            },
+            {
+              "key": "forwarded_tools_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_resources_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_templates_count",
+              "value": 1
+            },
+            {
+              "key": "forwarded_prompts_count",
+              "value": 1
+            },
+            {
+              "key": "stderr_bytes",
+              "value": 0
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Verify forwarded instructions plus list and call remote tools"
+            },
+            {
+              "status": "passed",
+              "title": "List and read remote resources and templates"
+            },
+            {
+              "status": "passed",
+              "title": "List and render remote prompts"
+            },
+            {
+              "status": "passed",
+              "title": "Verify zero warnings and empty stderr after bridge shutdown"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "MCP-BRIDGE",
+      "id_explicit": true,
+      "qualname": "test_mcp_stdio_bridge_forwards_surface",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_mcp.py"
+      },
+      "status": "implemented",
+      "summary": "Spawning `python -W error -m fmind mcp` forwards the upstream surface over protocol-only stdio with zero\nwarnings or stderr output across `auto` and `legacy` MCP client modes.",
+      "tags": [
+        "mcp"
+      ],
+      "title": "MCP stdio bridge forwards remote tools, resources, prompts, and instructions"
+    },
+    {
+      "cases": [
+        {
+          "params": {
+            "case": "credentialed-url"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "invalid-url"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "unreachable"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "MCP-ERROR",
+      "id_explicit": true,
+      "qualname": "test_mcp_startup_failures_are_one_line_stderr",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_mcp.py"
+      },
+      "status": "implemented",
+      "summary": "Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one\n`fmind:` stderr line without tracebacks or userinfo.",
+      "tags": [
+        "mcp",
+        "security"
+      ],
+      "title": "MCP startup failures report a clean error without leaking credentials"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "survives_tool_error",
+              "value": true
+            },
+            {
+              "key": "survives_resource_error",
+              "value": true
+            },
+            {
+              "key": "stderr_bytes",
+              "value": 0
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Trigger failing tool and resource requests against the upstream"
+            },
+            {
+              "status": "passed",
+              "title": "Confirm subsequent calls still succeed on the same bridge session"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "MCP-ISOLATION",
+      "id_explicit": true,
+      "qualname": "test_mcp_bridge_isolates_per_request_errors",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_mcp.py"
+      },
+      "status": "implemented",
+      "summary": "Failing tool or resource calls return protocol errors to the client without crashing the stdio session or\npolluting stderr.",
+      "tags": [
+        "mcp",
+        "security"
+      ],
+      "title": "Per-request upstream MCP errors stay isolated and keep the bridge alive"
+    },
+    {
+      "cases": [
+        {
+          "params": {
+            "invocation": "--json mcp"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "mcp --json"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "MCP-NO-JSON",
+      "id_explicit": true,
+      "qualname": "test_mcp_rejects_json_flag",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_mcp.py"
+      },
+      "status": "implemented",
+      "summary": "Because `fmind mcp` owns stdout for JSON-RPC, passing `--json` before or after `mcp` exits with code 2,\nempty stdout, and zero tracebacks without touching the origin.",
+      "tags": [
+        "cli",
+        "mcp"
+      ],
+      "title": "MCP command rejects JSON mode offline in any flag position"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 4,
+    "skipped": 0,
+    "todo": 0,
+    "total": 4
+  },
+  "description": "Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI boundaries.",
+  "schema_version": 1,
+  "slug": "mcp",
+  "title": "MCP Bridge"
+}

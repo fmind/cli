@@ -1,0 +1,319 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "max_response_bytes",
+              "value": 8388608
+            },
+            {
+              "key": "max_json_nesting_depth",
+              "value": 32
+            },
+            {
+              "key": "rejected_exit_code",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Reject a response whose `Content-Length` exceeds the byte ceiling"
+            },
+            {
+              "status": "passed",
+              "title": "Accept JSON at the maximum nesting depth and reject one level deeper"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-BOUNDS",
+      "id_explicit": true,
+      "qualname": "test_payload_size_and_json_depth_limits_fail_closed",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty\nstdout, and a single `fmind:` stderr line.",
+      "tags": [
+        "cli",
+        "security"
+      ],
+      "title": "Oversized responses and overly deep JSON fail closed at documented bounds"
+    },
+    {
+      "cases": [
+        {
+          "params": {
+            "case": "html-article"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "http-500"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "malformed-json"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "missing-fields"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "unreachable"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-ORIGIN",
+      "id_explicit": true,
+      "qualname": "test_origin_failures_are_one_line_stderr",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "HTTP errors, malformed JSON, missing required fields, HTML served instead of Markdown, and unreachable origins\nexit with code 1, empty stdout, and a single `fmind:` stderr line.",
+      "tags": [
+        "cli",
+        "security"
+      ],
+      "title": "Upstream origin failures report a clean error without tracebacks"
+    },
+    {
+      "cases": [
+        {
+          "params": {
+            "case": "credentialed"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "case": "invalid-scheme"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-PROFILE-URL",
+      "id_explicit": true,
+      "qualname": "test_invalid_or_credentialed_profile_url_fails_closed",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "Non-HTTP schemes and `FMIND_PROFILE_URL` values containing userinfo fail closed with exit code 1, empty\nstdout, and a single sanitized `fmind:` stderr line.",
+      "tags": [
+        "cli",
+        "security"
+      ],
+      "title": "Invalid or credentialed origin URLs fail offline without leaking secrets"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "max_redirect_hops",
+              "value": 3
+            },
+            {
+              "key": "rejected_exit_code",
+              "value": 1
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Follow a safe same-origin redirect chain at the maximum hop limit"
+            },
+            {
+              "status": "passed",
+              "title": "Reject a redirect chain that exceeds the hop cap"
+            },
+            {
+              "status": "passed",
+              "title": "Reject `ftp://`, `file://`, and live-loopback credentialed redirects without leaking userinfo"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-REDIRECT",
+      "id_explicit": true,
+      "qualname": "test_redirects_follow_up_to_three_safe_hops_and_reject_unsafe_targets",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "Safe same-origin redirects succeed up to the hop cap, while excess hops, `ftp://`, `file://`, and\ncredentialed redirect targets fail closed with one stderr line and no leaked userinfo.",
+      "tags": [
+        "security"
+      ],
+      "title": "HTTP redirects follow safe hops and block unsafe or excessive targets"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [
+            {
+              "key": "json_escapes_controls",
+              "value": true
+            },
+            {
+              "key": "rendered_text_rejects_controls",
+              "value": true
+            },
+            {
+              "key": "stderr_errors_escape_controls",
+              "value": true
+            }
+          ],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Escape C0, C1 CSI, DEL, and bidi controls in unvalidated pass-through `--json` fields"
+            },
+            {
+              "status": "passed",
+              "title": "Reject control sequences in validated profile fields and fetched article Markdown"
+            },
+            {
+              "status": "passed",
+              "title": "Escape raw control sequences when untrusted CLI input is echoed in stderr errors"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-TERMINAL",
+      "id_explicit": true,
+      "qualname": "test_terminal_controls_fail_closed_in_rendered_text_and_escape_in_json_and_errors",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "Control characters fail closed in validated profile fields and fetched Markdown, while unvalidated `--json`\nfields and echoed CLI error messages escape C0, C1, DEL, and bidi codes.",
+      "tags": [
+        "cli",
+        "json",
+        "security"
+      ],
+      "title": "Terminal control sequences are rejected in prose and escaped in JSON and errors"
+    },
+    {
+      "cases": [
+        {
+          "params": {
+            "invocation": "articles --limit 0"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "articles --limit 201"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "read <empty>"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "unknown-command"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "SAFE-USAGE",
+      "id_explicit": true,
+      "qualname": "test_invalid_usage_exits_two_offline_without_stdout",
+      "section": null,
+      "source": {
+        "path": "tests/claims/test_safety.py"
+      },
+      "status": "implemented",
+      "summary": "Out-of-range `--limit` values, empty `read` slugs, and unknown subcommands exit with code 2, empty stdout,\na helpful stderr diagnostic, and zero tracebacks without contacting the origin.",
+      "tags": [
+        "cli",
+        "security"
+      ],
+      "title": "Invalid CLI usage fails offline without writing to stdout"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 6,
+    "skipped": 0,
+    "todo": 0,
+    "total": 6
+  },
+  "description": "Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal guards, and clean exits.",
+  "schema_version": 1,
+  "slug": "safety",
+  "title": "Safety"
+}

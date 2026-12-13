@@ -5,7 +5,7 @@ import contextlib
 import http.cookiejar
 import logging
 from collections.abc import AsyncIterator
-from typing import Any, cast
+from typing import Any, cast, override
 
 import httpx2
 import mcp_types as types
@@ -35,6 +35,7 @@ class _BoundedStream(httpx2.AsyncByteStream):
         self.stream = stream
         self.deadline = deadline
 
+    @override
     async def __aiter__(self) -> AsyncIterator[bytes]:
         size = 0
         try:
@@ -49,6 +50,7 @@ class _BoundedStream(httpx2.AsyncByteStream):
         except httpx2.TransportError as error:
             raise _ResponseError("the remote MCP response was interrupted") from error
 
+    @override
     async def aclose(self) -> None:
         await self.stream.aclose()
 
@@ -56,6 +58,7 @@ class _BoundedStream(httpx2.AsyncByteStream):
 class _BoundedClient(httpx2.AsyncClient):
     """Bound every MCP HTTP exchange while keeping env-proxy resolution enabled."""
 
+    @override
     async def send(
         self,
         request: httpx2.Request,
@@ -64,6 +67,9 @@ class _BoundedClient(httpx2.AsyncClient):
         auth: Any = httpx2.USE_CLIENT_DEFAULT,
         follow_redirects: Any = httpx2.USE_CLIENT_DEFAULT,
     ) -> httpx2.Response:
+        # The remote MCP endpoint is POST-only JSON-RPC; reject GET/DELETE before any I/O.
+        if request.method != "POST":
+            return httpx2.Response(405, request=request)
         # HTTPX read timeouts restart for every chunk. A legacy MCP server may
         # ignore cancellation, so bound the entire HTTP exchange independently.
         # Failures become gateway statuses: the SDK answers those with one
@@ -98,6 +104,13 @@ class _BoundedClient(httpx2.AsyncClient):
             # The client asks for identity, so a compressed body is a broken upstream.
             await response.aclose()
             return httpx2.Response(502, request=request)
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type == "text/event-stream":
+            # Refuse SSE streams so a hostile origin cannot trigger SDK reconnection loops.
+            await response.aclose()
+            return httpx2.Response(502, request=request)
+        # Keep the bridge stateless so a rogue Mcp-Session-Id never starts a GET stream.
+        response.headers.pop("mcp-session-id", None)
         response.stream = _BoundedStream(cast(httpx2.AsyncByteStream, response.stream), deadline)
         if not stream:
             try:
@@ -128,8 +141,11 @@ def create_bridge(remote: Client) -> Server[Any]:
     def register(method: str, params_type: type[types.RequestParams], result_type: type[types.Result]) -> None:
         async def forward(_ctx: ServerRequestContext[Any], params: types.RequestParams) -> types.Result:
             try:
+                forwarded = params.model_copy(update={"meta": None})
                 async with asyncio.timeout(TIMEOUT_SECONDS):
-                    result = await remote.session.send_request(types.Request(method=method, params=params), result_type)
+                    result = await remote.session.send_request(
+                        types.Request(method=method, params=forwarded), result_type
+                    )
                 # Strip upstream cache hints without re-serializing non-cacheable results.
                 if isinstance(result, types.CacheableResult):
                     return result.model_copy(update={"ttl_ms": 0, "cache_scope": "private"})
@@ -170,7 +186,7 @@ async def serve() -> None:
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 remote = await stack.enter_async_context(
                     Client(
-                        streamable_http_client(endpoint, http_client=http),
+                        streamable_http_client(endpoint, http_client=http, terminate_on_close=False),
                         read_timeout_seconds=TIMEOUT_SECONDS,
                         cache=None,
                     )

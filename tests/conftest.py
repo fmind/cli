@@ -1,12 +1,45 @@
-"""Shared fixtures: synthetic profile and news documents and an offline network boundary."""
+"""Shared fixtures: synthetic profile and news documents, loopback helper, and an offline boundary."""
 
+import contextlib
+import http.server
 import importlib.util
 import json
+import threading
+from collections.abc import Generator
 from typing import Any
 
 import pytest
 
 MARKDOWN = "# Newer\n\n> A summary.\n\nThe body of the article.\n"
+
+ENV_STRIP = (
+    "FMIND_PROFILE_URL",
+    "COLUMNS",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+)
+
+
+@contextlib.contextmanager
+def loopback_server(handler_cls: type[http.server.BaseHTTPRequestHandler]) -> Generator[str]:
+    """Run a disposable loopback HTTP server on an ephemeral port."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 @pytest.fixture
@@ -196,6 +229,12 @@ def news_archive() -> dict[str, Any]:
     }
 
 
+@pytest.fixture
+def anyio_backend() -> str:
+    """Pin AnyIO async tests to asyncio without injecting a parametrize column."""
+    return "asyncio"
+
+
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail immediately on real HTTP requests and isolate ambient terminal environment variables."""
@@ -207,22 +246,7 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("urllib.request.urlopen", denied)
     if importlib.util.find_spec("httpx2") is not None:
         monkeypatch.setattr("httpx2.AsyncHTTPTransport.handle_async_request", denied)
-    for var in (
-        "FMIND_PROFILE_URL",
-        "COLUMNS",
-        "NO_COLOR",
-        "FORCE_COLOR",
-        "PAGER",
-        "LESS",
-        "HTTP_PROXY",
-        "http_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-        "NO_PROXY",
-        "no_proxy",
-    ):
+    for var in ENV_STRIP:
         monkeypatch.delenv(var, raising=False)
 
 

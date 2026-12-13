@@ -1,7 +1,7 @@
 """Article selection: newest first, term matching, and slug resolution."""
 
 from fmind import articles
-from fmind.api import Article, Profile
+from fmind.models import Article, Profile
 
 
 def test_latest_is_newest_first_and_bounded(document: Profile) -> None:

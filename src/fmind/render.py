@@ -5,7 +5,7 @@ import os
 import shlex
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, override
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.segment import Segment
@@ -13,8 +13,10 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from fmind import api
+
 if TYPE_CHECKING:
-    from fmind.api import Article, NewsEdition, Profile, ProjectsPayload
+    from fmind.models import Article, NewsEdition, Profile, ProjectsPayload
 
 # Use the terminal palette so its light/dark theme owns colour contrast.
 ACCENT = "bold blue"
@@ -23,6 +25,7 @@ ACCENT = "bold blue"
 class _Console(Console):
     """Route broken-pipe flushes to Click instead of Rich's fd-1 dup2 handler."""
 
+    @override
     def on_broken_pipe(self) -> None:
         self.quiet = True
         raise BrokenPipeError(errno.EPIPE, "Broken pipe")
@@ -43,15 +46,44 @@ def console(*, color: bool | None = None) -> Console:
 
 
 class Trimmed:
-    """Drop the padding Rich adds at line ends, which only shows once output is redirected."""
+    """Drop trailing line padding and fail closed if decoded output still holds terminal controls."""
 
     def __init__(self, renderable: RenderableType) -> None:
         self.renderable = renderable
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        for line in Segment.split_lines(console.render(self.renderable, options)):
+        lines = list(Segment.split_lines(console.render(self.renderable, options)))
+        for line in lines:
+            for segment in line:
+                if not segment.control and api.CONTROL_PATTERN.search(segment.text):
+                    raise api.FmindError("the website returned terminal control characters")
+        for line in lines:
             yield from _rstrip(line)
             yield Segment.line()
+
+
+def _check_tokens(tokens: Sequence[Any]) -> None:
+    """Reject HTML entities decoded by markdown-it into terminal or bidi control characters."""
+    for token in tokens:
+        if token.content and api.CONTROL_PATTERN.search(token.content):
+            raise api.FmindError("the website returned terminal control characters")
+        if token.attrs:
+            for value in token.attrs.values():
+                if isinstance(value, str) and api.CONTROL_PATTERN.search(value):
+                    raise api.FmindError("the website returned terminal control characters")
+        if token.children:
+            _check_tokens(token.children)
+
+
+def _markdown(source: str, *, code_theme: str | None = None) -> RenderableType:
+    """Parse Markdown with hyperlinks disabled and verify decoded tokens stay free of controls."""
+    from rich.markdown import Markdown
+
+    rendered = (
+        Markdown(source, code_theme=code_theme, hyperlinks=False) if code_theme else Markdown(source, hyperlinks=False)
+    )
+    _check_tokens(rendered.parsed)
+    return rendered
 
 
 def _rstrip(line: list[Segment]) -> Iterable[Segment]:
@@ -134,9 +166,7 @@ def whoami(doc: Profile) -> RenderableType:
 
 def about(doc: Profile) -> RenderableType:
     """The biography paragraphs."""
-    from rich.markdown import Markdown
-
-    blocks = [_entry(Markdown(p, hyperlinks=False)) for p in doc["biography"]]
+    blocks = [_entry(_markdown(p)) for p in doc["biography"]]
     return _listing(blocks, "no biography published")
 
 
@@ -225,7 +255,14 @@ def _shell_arg(value: str, *, positional: bool = False) -> str:
     return f"-- {quoted}" if positional and value.startswith("-") else quoted
 
 
-def articles(posts: Sequence[Article], *, footer: str = "") -> RenderableType:
+def _footer(prefix: str, url: str = "") -> Text:
+    """Render a section footer, keeping any trailing URL unwrapped and OSC-8 safe."""
+    if not url:
+        return Text(prefix)
+    return Text.assemble(f"{prefix} · ", _link(url), no_wrap=True, overflow="ignore")
+
+
+def articles(posts: Sequence[Article], *, footer: str = "", footer_url: str = "") -> RenderableType:
     """A list of articles, one block each, with `fmind read` slugs kept visible."""
     blocks: list[RenderableType] = []
     for post in posts:
@@ -237,7 +274,7 @@ def articles(posts: Sequence[Article], *, footer: str = "") -> RenderableType:
         blocks.append(_entry(head, Text(post["title"], style="bold"), body))
     if not blocks:
         return Text("no article matches")
-    return Group(*blocks, Text(footer)) if footer else Group(*blocks)
+    return Group(*blocks, _footer(footer, footer_url)) if footer else Group(*blocks)
 
 
 def tags(doc: Profile) -> RenderableType:
@@ -253,7 +290,7 @@ def tags(doc: Profile) -> RenderableType:
     return _listing(blocks, "no tag published")
 
 
-def news(editions: Sequence[NewsEdition], *, footer: str = "") -> RenderableType:
+def news(editions: Sequence[NewsEdition], *, footer: str = "", footer_url: str = "") -> RenderableType:
     """Daily news editions, each with its curated links."""
     blocks: list[RenderableType] = []
     for edition in editions:
@@ -264,7 +301,7 @@ def news(editions: Sequence[NewsEdition], *, footer: str = "") -> RenderableType
         ]
     if not blocks:
         return Text("no news edition matches")
-    return Group(*blocks, Text(footer)) if footer else Group(*blocks)
+    return Group(*blocks, _footer(footer, footer_url)) if footer else Group(*blocks)
 
 
 def article_body(markdown: str) -> RenderableType:
@@ -273,9 +310,7 @@ def article_body(markdown: str) -> RenderableType:
     The source already opens with the title, summary, date, reading time, tags and
     canonical URL, so nothing is prepended here.
     """
-    from rich.markdown import Markdown
-
-    return Markdown(markdown, code_theme="ansi_light", hyperlinks=False)
+    return _markdown(markdown, code_theme="ansi_light")
 
 
 def papers(doc: Profile) -> RenderableType:

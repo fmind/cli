@@ -1,17 +1,17 @@
 """Command surface, mirroring the sections of www.fmind.dev."""
 
-import os
+import asyncio
+import json
+import shlex
 import sys
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Annotated, Any
+from collections.abc import Callable
+from typing import Annotated
 
 import typer
-from rich.pager import Pager
+from rich.console import Console, RenderableType
 
-if TYPE_CHECKING:
-    from rich.console import Console, RenderableType
-
-    from fmind.api import Profile, ProjectsPayload
+from fmind import api, articles, news, render
+from fmind.models import Profile, ProjectsPayload
 
 app = typer.Typer(
     name="fmind",
@@ -44,11 +44,12 @@ def _version(value: bool) -> None:
 def main(
     ctx: typer.Context,
     as_json: JsonOption = False,
-    color: Annotated[  # noqa: ARG001 — read via ctx.find_root().params["color"]
+    color: Annotated[
         bool | None, typer.Option("--color/--no-color", help="Force or suppress ANSI colour; auto by default.")
     ] = None,
     _v: Annotated[bool, typer.Option("--version", callback=_version, is_eager=True, help="Show the version.")] = False,
 ) -> None:
+    del color  # read via ctx.find_root().params["color"]
     if ctx.invoked_subcommand is None:
         # A bare `fmind` works like a business card; `--help` lists everything else.
         whoami(ctx)
@@ -58,9 +59,7 @@ def main(
 
 def _fail(message: str) -> typer.Exit:
     """Report a clear one-line error on stderr and end the command."""
-    from fmind.api import CONTROL_PATTERN
-
-    message = CONTROL_PATTERN.sub(lambda match: ascii(match.group())[1:-1], message)
+    message = api.CONTROL_PATTERN.sub(lambda match: ascii(match.group())[1:-1], message)
     message = message.encode("utf-8", errors="backslashreplace").decode("utf-8")
     typer.echo(f"fmind: {' '.join(message.split())}", err=True)
     return typer.Exit(code=1)
@@ -68,92 +67,13 @@ def _fail(message: str) -> typer.Exit:
 
 def _doc() -> Profile:
     """Load the profile, reporting a clear error instead of a traceback."""
-    from fmind.api import FmindError, load_profile
-
     try:
-        return load_profile()
-    except FmindError as error:
+        return api.load_profile()
+    except api.FmindError as error:
         raise _fail(str(error)) from error
 
 
-class _SystemPager(Pager):
-    """Page through the user's pager with colour, quitting at once when the text fits one screen."""
-
-    def __init__(self, command: Sequence[str]) -> None:
-        self.command = list(command)
-
-    def show(self, content: str) -> None:
-        import contextlib
-        import signal
-        import subprocess
-
-        from fmind.api import FmindError
-
-        # Like Git: respect an explicit LESS, otherwise keep colours (-R), skip
-        # paging for short output (-F), and leave the text on screen (-X).
-        environment = {**os.environ, "LESS": os.environ.get("LESS", "FRX")}
-        message = "could not display the article with PAGER; check PAGER or use PAGER=cat"
-        try:
-            process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment)
-        except OSError as error:
-            raise FmindError(message) from error
-        # Like the standard library's pager: Ctrl-C belongs to the pager. subprocess.run
-        # would kill it, leaving the terminal in raw mode, so wait for it to quit instead.
-        # Guard pipe close too so a Ctrl-C during flush still waits for the pager.
-        if process.stdin is not None:
-            with contextlib.suppress(OSError, KeyboardInterrupt), process.stdin as pipe:
-                pipe.write(content.encode())
-        while True:
-            try:
-                code = process.wait()
-                break
-            except KeyboardInterrupt:
-                pass
-        if code in {-signal.SIGINT, 128 + signal.SIGINT}:
-            raise KeyboardInterrupt
-        if code != 0:
-            raise FmindError(message)
-
-
-def _full_screen_terminal() -> bool:
-    """Whether TERM describes a terminal that a full-screen pager can drive."""
-    # Otherwise less stops at a "terminal is not fully functional" prompt that the
-    # hidden stderr turns into a blank screen: TERM unset or dumb, or missing from
-    # terminfo (TERM=xterm-kitty over SSH). setupterm also rejects generic and
-    # hardcopy entries such as `unknown`.
-    if os.environ.get("TERM", "") in {"", "dumb"}:
-        return False
-    try:
-        import curses  # only the pager needs it, and Windows lacks it
-    except ImportError:
-        return True
-    try:
-        curses.setupterm()
-    except curses.error:
-        return False
-    return True
-
-
-def _pager_command() -> list[str] | None:
-    """Return the pager for an interactive terminal, or None to print directly."""
-    import shlex
-    import shutil
-    from pathlib import Path
-
-    if not (sys.stdin.isatty() and sys.stdout.isatty() and _full_screen_terminal()):
-        return None
-    try:
-        command = shlex.split(os.environ.get("PAGER", "less"))
-    except ValueError:
-        return None
-    if not command or Path(command[0]).name == "cat" or shutil.which(command[0]) is None:
-        return None
-    return command
-
-
 def _console(ctx: typer.Context) -> Console:
-    from fmind import render
-
     return render.console(color=ctx.find_root().params["color"])
 
 
@@ -165,40 +85,31 @@ def _write(text: str) -> None:
 
 def _emit(
     ctx: typer.Context,
-    body: Callable[[Any], RenderableType],
+    body: Callable[[], RenderableType],
     payload: object,
     *,
     as_json: bool,
-    page: bool = False,
 ) -> None:
     """Print either the rendered section or its JSON data."""
     if as_json or ctx.find_root().params["as_json"]:
-        import json
-
-        from fmind.api import CONTROL_PATTERN
-
         # json.dumps escapes C0 controls but not DEL or C1 (such as CSI); fields the
         # renderer does not validate still reach the terminal, so escape those too.
         compact = not bool(getattr(sys.stdout, "isatty", lambda: False)())
         separators = (",", ":") if compact else None
-        text = json.dumps(payload, ensure_ascii=False, indent=None if compact else 2, separators=separators)
-        _write(CONTROL_PATTERN.sub(lambda match: f"\\u{ord(match.group()):04x}", text) + "\n")
+        text = json.dumps(
+            payload,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=None if compact else 2,
+            separators=separators,
+        )
+        _write(api.CONTROL_PATTERN.sub(lambda match: f"\\u{ord(match.group()):04x}", text) + "\n")
         return
-    from fmind import render
-    from fmind.api import FmindError
-
-    out = _console(ctx)
     # Trim on terminals too: forced colour (--color, FORCE_COLOR) makes Rich treat a
     # pipe or file as a terminal, and line-end padding is invisible on a real one.
-    trimmed = render.Trimmed(body(render))
-    command = _pager_command() if page and out.is_terminal else None
-    if command is None:
-        out.print(trimmed, crop=False)
-        return
     try:
-        with out.pager(pager=_SystemPager(command), styles=out.color_system is not None):
-            out.print(trimmed, crop=False)
-    except FmindError as error:
+        _console(ctx).print(render.Trimmed(body()), crop=False)
+    except api.FmindError as error:
         raise _fail(str(error)) from error
 
 
@@ -208,7 +119,7 @@ def whoami(ctx: typer.Context, as_json: JsonOption = False) -> None:
     doc = _doc()
     _emit(
         ctx,
-        lambda render: render.whoami(doc),
+        lambda: render.whoami(doc),
         {"metadata": doc["metadata"], "experience": doc["experience"][:1], "services": doc["services"]},
         as_json=as_json,
     )
@@ -218,21 +129,21 @@ def whoami(ctx: typer.Context, as_json: JsonOption = False) -> None:
 def about(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The biography, as published on the site."""
     doc = _doc()
-    _emit(ctx, lambda render: render.about(doc), doc["biography"], as_json=as_json)
+    _emit(ctx, lambda: render.about(doc), doc["biography"], as_json=as_json)
 
 
 @app.command()
 def skills(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Core expertise, as published on the site."""
     doc = _doc()
-    _emit(ctx, lambda render: render.skills(doc), doc["expertise"], as_json=as_json)
+    _emit(ctx, lambda: render.skills(doc), doc["expertise"], as_json=as_json)
 
 
 @app.command()
 def experiences(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Engagements in the order published by the website."""
     doc = _doc()
-    _emit(ctx, lambda render: render.experiences(doc), doc["experience"], as_json=as_json)
+    _emit(ctx, lambda: render.experiences(doc), doc["experience"], as_json=as_json)
 
 
 @app.command()
@@ -243,7 +154,7 @@ def certifications(ctx: typer.Context, as_json: JsonOption = False) -> None:
     # spells it; `--json` and jq narrow the list better than a flag could.
     _emit(
         ctx,
-        lambda render: render.certifications(doc),
+        lambda: render.certifications(doc),
         {"certifications": doc["certifications"], "thesis": doc["thesis"], "specializations": doc["specializations"]},
         as_json=as_json,
     )
@@ -253,14 +164,14 @@ def certifications(ctx: typer.Context, as_json: JsonOption = False) -> None:
 def community(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Ambassador and advisory roles."""
     doc = _doc()
-    _emit(ctx, lambda render: render.community(doc), doc["leadership"], as_json=as_json)
+    _emit(ctx, lambda: render.community(doc), doc["leadership"], as_json=as_json)
 
 
 @app.command()
 def papers(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The doctorate and the peer-reviewed publications, with their code."""
     doc = _doc()
-    _emit(ctx, lambda render: render.papers(doc), {"thesis": doc["thesis"], "papers": doc["papers"]}, as_json=as_json)
+    _emit(ctx, lambda: render.papers(doc), {"thesis": doc["thesis"], "papers": doc["papers"]}, as_json=as_json)
 
 
 @app.command()
@@ -271,14 +182,14 @@ def projects(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOption = F
         "open_source": doc["open_source"][:limit],
         "youtube_series": doc["youtube_series"][:limit],
     }
-    _emit(ctx, lambda render: render.projects(payload), payload, as_json=as_json)
+    _emit(ctx, lambda: render.projects(payload), payload, as_json=as_json)
 
 
 @app.command()
 def sites(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """Interactive tools published alongside the writing."""
     doc = _doc()
-    _emit(ctx, lambda render: render.sites(doc), doc["site_pages"], as_json=as_json)
+    _emit(ctx, lambda: render.sites(doc), doc["site_pages"], as_json=as_json)
 
 
 # Named for the command it is, not for the function: `articles` is the selection
@@ -286,12 +197,11 @@ def sites(ctx: typer.Context, as_json: JsonOption = False) -> None:
 @app.command("articles")
 def list_articles(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOption = False) -> None:
     """The most recent writing."""
-    from fmind import articles
-
     doc = _doc()
     posts = articles.latest(doc["articles"], limit=limit)
-    footer = f"{len(doc['articles'])} published · {doc['metadata']['site_url'].rstrip('/')}/articles/"
-    _emit(ctx, lambda render: render.articles(posts, footer=footer), posts, as_json=as_json)
+    footer = f"{len(doc['articles'])} published"
+    footer_url = f"{doc['metadata']['site_url'].rstrip('/')}/articles/"
+    _emit(ctx, lambda: render.articles(posts, footer=footer, footer_url=footer_url), posts, as_json=as_json)
 
 
 @app.command(epilog="Examples: fmind search agent security  •  fmind search --tag MLOps --limit 5 --json")
@@ -307,8 +217,6 @@ def search(
     as_json: JsonOption = False,
 ) -> None:
     """Find articles by term, newest match first."""
-    from fmind import articles
-
     doc = _doc()
     if tag is not None:
         names = [entry["name"] for entry in doc["tags"]]
@@ -316,7 +224,7 @@ def search(
             raise _fail(f"unknown tag {tag!r}; choose one of: {', '.join(names)}")
     found = articles.search(doc["articles"], " ".join(query or []), tag=tag, limit=limit)
     footer = f"{len(found)} shown · {len(doc['articles'])} published · fmind read <slug> opens one"
-    _emit(ctx, lambda render: render.articles(found, footer=footer), found, as_json=as_json)
+    _emit(ctx, lambda: render.articles(found, footer=footer), found, as_json=as_json)
 
 
 @app.command(epilog="Examples: fmind read <slug>  •  fmind read <slug> --raw  •  fmind read <slug> --json")
@@ -326,12 +234,7 @@ def read(
     raw: Annotated[bool, typer.Option("--raw", help="Print the Markdown source instead of rendering it.")] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Read one article in the terminal, from its published Markdown. Pages via $PAGER (default less, LESS=FRX)."""
-    import shlex
-
-    from fmind import articles
-    from fmind.api import FmindError, load_article
-
+    """Read one article in the terminal, from its published Markdown."""
     wanted = slug.strip().lower()
     if not wanted:
         raise typer.BadParameter("slug must not be empty", param_hint="SLUG")
@@ -348,8 +251,8 @@ def read(
         raise _fail(f"{slug!r} matches {len(matches)} articles: {listed}{suffix}")
     resolved = matches[0]
     try:
-        markdown = load_article(resolved)
-    except FmindError as error:
+        markdown = api.load_article(resolved)
+    except api.FmindError as error:
         raise _fail(str(error)) from error
     post = articles.by_slug(doc["articles"], resolved)
     if raw and not (as_json or ctx.find_root().params["as_json"]):
@@ -357,14 +260,14 @@ def read(
         return
     # The fetched article wins over any same-named field in the index entry.
     payload = {**(post or {}), "slug": resolved, "markdown": markdown}
-    _emit(ctx, lambda render: render.article_body(markdown), payload, as_json=as_json, page=True)
+    _emit(ctx, lambda: render.article_body(markdown), payload, as_json=as_json)
 
 
 @app.command("tags")
 def list_tags(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """The article tags that search --tag accepts."""
     doc = _doc()
-    _emit(ctx, lambda render: render.tags(doc), doc["tags"], as_json=as_json)
+    _emit(ctx, lambda: render.tags(doc), doc["tags"], as_json=as_json)
 
 
 @app.command("news", epilog="Examples: fmind news --limit 7  •  fmind news agent security --json")
@@ -381,35 +284,28 @@ def list_news(
     as_json: JsonOption = False,
 ) -> None:
     """Daily curated links, newest edition first; terms keep only matching links."""
-    from fmind import news
-    from fmind.api import FmindError, load_news
-
     try:
-        archive = load_news()
-    except FmindError as error:
+        archive = api.load_news()
+    except api.FmindError as error:
         raise _fail(str(error)) from error
     terms = " ".join(query or [])
     # Today's edition is the common read; a search looks further back by default.
     count = limit if limit is not None else (10 if terms.strip() else 1)
     found = news.search(archive["editions"], terms, limit=count)
-    footer = f"{len(found)} shown · {len(archive['editions'])} editions · {archive['url']}"
-    _emit(ctx, lambda render: render.news(found, footer=footer), found, as_json=as_json)
+    footer = f"{len(found)} shown · {len(archive['editions'])} editions"
+    _emit(ctx, lambda: render.news(found, footer=footer, footer_url=archive["url"]), found, as_json=as_json)
 
 
 @app.command()
 def hire(ctx: typer.Context, as_json: JsonOption = False) -> None:
     """What can be booked right now."""
     doc = _doc()
-    _emit(ctx, lambda render: render.hire(doc), doc["services"], as_json=as_json)
+    _emit(ctx, lambda: render.hire(doc), doc["services"], as_json=as_json)
 
 
 @app.command()
 def mcp(ctx: typer.Context) -> None:
     """Serve the website's MCP tools, resources, and prompts over protocol-only stdio (uses FMIND_PROFILE_URL)."""
-    import asyncio
-
-    from fmind.api import FmindError
-
     if ctx.find_root().params["as_json"]:
         raise typer.BadParameter("mcp uses protocol-only stdio; --json applies to portfolio commands")
     try:
@@ -425,5 +321,5 @@ def mcp(ctx: typer.Context) -> None:
         ) from error
     try:
         asyncio.run(serve())
-    except FmindError as error:
+    except api.FmindError as error:
         raise _fail(str(error)) from error

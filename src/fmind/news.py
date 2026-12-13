@@ -4,8 +4,8 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from fmind.api import NewsEdition as Edition
-    from fmind.api import NewsItem
+    from fmind.models import NewsEdition as Edition
+    from fmind.models import NewsItem
 
 
 def _edition_text(edition: Edition) -> str:

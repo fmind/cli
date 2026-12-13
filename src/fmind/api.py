@@ -1,5 +1,6 @@
 """Fetch and validate the live documents published by www.fmind.dev."""
 
+import functools
 import http.client
 import json
 import math
@@ -8,58 +9,23 @@ import queue
 import re
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import IO, Any, cast
+from typing import IO, Any, cast, get_args, get_origin, get_type_hints, is_typeddict, override
 
-from fmind.models import (
-    Article,
-    Certification,
-    Experience,
-    Expertise,
-    Leadership,
-    Metadata,
-    NewsArchive,
-    NewsEdition,
-    NewsItem,
-    OpenSourceProject,
-    Paper,
-    Profile,
-    ProjectsPayload,
-    Service,
-    SitePage,
-    Social,
-    Specialization,
-    Tag,
-    Thesis,
-    ThesisLink,
-    YoutubeSeries,
-)
+from fmind.models import NewsArchive, Profile
 
 __all__ = [
-    "Article",
-    "Certification",
-    "Experience",
-    "Expertise",
+    "CONTROL_PATTERN",
+    "MAX_BYTES",
+    "MAX_DEPTH",
+    "NEWS_PATH",
+    "PROFILE_URL",
+    "SLUG_PATTERN",
+    "TIMEOUT_SECONDS",
     "FmindError",
-    "Leadership",
-    "Metadata",
-    "NewsArchive",
-    "NewsEdition",
-    "NewsItem",
-    "OpenSourceProject",
-    "Paper",
-    "Profile",
-    "ProjectsPayload",
-    "Service",
-    "SitePage",
-    "Social",
-    "Specialization",
-    "Tag",
-    "Thesis",
-    "ThesisLink",
-    "YoutubeSeries",
     "article_url",
     "load_article",
     "load_news",
@@ -74,8 +40,7 @@ NEWS_PATH = "/api/news"
 TIMEOUT_SECONDS = 15.0
 # Bound memory use even when the origin serves an unexpected document.
 MAX_BYTES = 8 * 1024 * 1024
-# `--json` re-indents forwarded fields, so output grows with the square of their
-# nesting; the published profile nests four levels.
+# `--json` re-indents forwarded fields, so output grows quadratically with nesting.
 MAX_DEPTH = 32
 # Slugs reach a URL, so only the shape the site actually mints is accepted.
 SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -91,54 +56,6 @@ def user_agent() -> str:
     from fmind import __version__
 
     return f"fmind/{__version__} (+https://github.com/fmind/cli)"
-
-
-# Only fields consumed by this CLI are required; new website fields pass through.
-PROFILE_SHAPE = {
-    "metadata": {
-        **dict.fromkeys(
-            (
-                "name",
-                "alternate_name",
-                "job_title",
-                "headline_primary",
-                "headline_secondary",
-                "work_location",
-                "email",
-                "site_url",
-            ),
-            str,
-        ),
-        "socials": [{"name": str, "url": str}],
-    },
-    "biography": [str],
-    "expertise": [{"title": str, "description": str}],
-    "experience": [{"company": str, "title": str, "description": str, "tags": [str]}],
-    "leadership": [{"organization": str, "role": str, "description": str, "url": str}],
-    "certifications": [{"title": str, "issuer": str, "active": bool, "url": str}],
-    "specializations": [{"title": str, "issuer_details": str, "url": str}],
-    "thesis": {"title": str, "institution_details": str, "description": str, "url": str},
-    "papers": [{"title": str, "venue": str, "url": str, "code": str, "code_label": str}],
-    "open_source": [{"title": str, "description": str, "href": str}],
-    "youtube_series": [{"title": str, "description": str, "url": str}],
-    "site_pages": [{"title": str, "description": str, "audience": str, "url": str}],
-    "articles": [{"title": str, "description": str, "slug": str, "date": str, "tags": [str], "reading_minutes": int}],
-    "services": [{"title": str, "description": str, "badge": str, "cta_url": str}],
-    "tags": [{"name": str, "description": str}],
-}
-# The same rule for the daily news archive at /api/news.
-NEWS_SHAPE = {
-    "url": str,
-    "editions": [
-        {
-            "slug": str,
-            "date": str,
-            "title": str,
-            "url": str,
-            "items": [{"title": str, "url": str, "domain": str, "description": str}],
-        }
-    ],
-}
 
 
 class FmindError(RuntimeError):
@@ -183,30 +100,6 @@ def origin_url(path: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
-def _download(url: str, accept: str = "application/json") -> bytes:
-    """Fetch a document within a wall-clock deadline, including DNS and headers."""
-    _http_url(url)
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    result: queue.Queue[bytes | Exception] = queue.Queue(maxsize=1)
-
-    def fetch() -> None:
-        try:
-            result.put(_fetch(url, accept, deadline))
-        except Exception as error:  # noqa: BLE001 — bridge any worker exception back to caller
-            result.put(error)
-
-    # DNS and urllib's header reads cannot be cancelled portably. A daemon does
-    # not hold the CLI open after the deadline; body reads stop cooperatively.
-    threading.Thread(target=fetch, daemon=True).start()
-    try:
-        outcome = result.get(timeout=max(0.0, deadline - time.monotonic()))
-    except queue.Empty as error:
-        raise FmindError("the website request timed out; check your connection and FMIND_PROFILE_URL") from error
-    if isinstance(outcome, Exception):
-        raise outcome
-    return outcome
-
-
 class _NoDrain:
     """Prevent stdlib redirect handling from draining an unbounded redirect body into memory."""
 
@@ -221,8 +114,12 @@ class _NoDrain:
 
 
 class _RedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Allow only safe HTTP(S) redirects without credentials, HTTPS downgrades, or unbounded body drains."""
+    """Allow only safe HTTP(S) redirects without credentials, HTTPS downgrades, or body drains."""
 
+    max_redirections = 3
+    max_repeats = 1
+
+    @override
     def http_error_302(
         self,
         req: urllib.request.Request,
@@ -231,10 +128,18 @@ class _RedirectHandler(urllib.request.HTTPRedirectHandler):
         msg: str,
         headers: http.client.HTTPMessage,
     ) -> IO[bytes] | None:
+        raw = headers["location"] if "location" in headers else headers.get("uri")
+        if raw is not None:
+            try:
+                urllib.parse.urlparse(raw)
+            except ValueError as error:
+                fp.close()
+                raise FmindError("the website redirected to an unsafe URL") from error
         return super().http_error_302(req, _NoDrain(fp), code, msg, headers)  # ty: ignore[invalid-argument-type]
 
     http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
+    @override
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -254,8 +159,6 @@ class _RedirectHandler(urllib.request.HTTPRedirectHandler):
             fp.close()
             raise FmindError("the website redirected from HTTPS to plain HTTP")
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        # Drop credentials on redirects so Proxy-Authorization/Authorization/Cookie
-        # never leak across origins or when a redirect bypasses an authenticated proxy.
         for header_map in (getattr(redirected, "headers", {}), getattr(redirected, "unredirected_hdrs", {})):
             for key in [k for k in header_map if k.lower() in _SENSITIVE_REDIRECT_HEADERS]:
                 del header_map[key]
@@ -267,67 +170,127 @@ def _open(request: urllib.request.Request, *, timeout: float) -> Any:
     return urllib.request.build_opener(_RedirectHandler()).open(request, timeout=timeout)
 
 
+def _read_bounded(response: Any, expected: int | None, deadline: float) -> bytes:
+    """Read a response body within `MAX_BYTES` and `deadline`, stopping slowloris trickles."""
+    payload = bytearray()
+    while len(payload) <= MAX_BYTES:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("website request deadline exceeded")
+        chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(payload)))
+        if not chunk:
+            break
+        payload.extend(chunk)
+    if len(payload) > MAX_BYTES:
+        raise FmindError(f"the website returned more than {MAX_BYTES} bytes")
+    if expected is not None and len(payload) != expected:
+        raise http.client.IncompleteRead(bytes(payload))
+    return bytes(payload)
+
+
+def _download(url: str, accept: str = "application/json") -> bytes:
+    """Fetch a document within a wall-clock deadline, including DNS and headers."""
+    _http_url(url)
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    result: queue.Queue[bytes | Exception] = queue.Queue(maxsize=1)
+
+    def fetch() -> None:
+        try:
+            result.put(_fetch(url, accept, deadline))
+        except Exception as error:  # noqa: BLE001
+            result.put(error)
+
+    # DNS and urllib's header reads cannot be cancelled portably. A daemon does
+    # not hold the CLI open after the deadline; body reads stop cooperatively.
+    threading.Thread(target=fetch, daemon=True).start()
+    try:
+        outcome = result.get(timeout=max(0.0, deadline - time.monotonic()))
+    except queue.Empty as error:
+        raise FmindError("the website request timed out; check your connection and FMIND_PROFILE_URL") from error
+    if isinstance(outcome, Exception):
+        raise outcome
+    return outcome
+
+
 def _fetch(url: str, accept: str, deadline: float) -> bytes:
     """Perform bounded I/O; never print or mutate caller state from the worker."""
     # Ask intermediary HTTP caches to revalidate too; no local copy is kept.
     headers = {"User-Agent": user_agent(), "Accept": accept, "Cache-Control": "no-cache"}
     try:
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise TimeoutError("website request deadline exceeded")
         request = urllib.request.Request(url, headers=headers)  # noqa: S310
-        with _open(request, timeout=TIMEOUT_SECONDS) as response:
+        with _open(request, timeout=remaining) as response:
             length = response.headers.get("Content-Length")
             expected = int(length) if length is not None else None
             if expected is not None and expected < 0:
                 raise ValueError("negative Content-Length")
-            payload = bytearray()
-            if expected is None or expected <= MAX_BYTES:
-                while len(payload) <= MAX_BYTES:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("website request deadline exceeded")
-                    # read() can wait indefinitely for a slowly progressing body.
-                    # read1() returns after at most one underlying read.
-                    chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(payload)))
-                    if not chunk:
-                        break
-                    payload.extend(chunk)
-                if len(payload) <= MAX_BYTES and expected is not None and len(payload) != expected:
-                    raise http.client.IncompleteRead(bytes(payload))
+            if expected is not None and expected > MAX_BYTES:
+                raise FmindError(f"the website returned more than {MAX_BYTES} bytes")
+            return _read_bounded(response, expected, deadline)
     except urllib.error.HTTPError as error:
         error.close()
-        msg = f"the website returned HTTP {error.code}"
-        raise FmindError(msg) from error
+        raise FmindError(f"the website returned HTTP {error.code}") from error
     except TimeoutError as error:
         raise FmindError("the website request timed out; check your connection and FMIND_PROFILE_URL") from error
-    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as error:
-        msg = "could not read the website; check your connection and FMIND_PROFILE_URL"
-        raise FmindError(msg) from error
-    if (expected is not None and expected > MAX_BYTES) or len(payload) > MAX_BYTES:
-        msg = f"the website returned more than {MAX_BYTES} bytes"
-        raise FmindError(msg)
-    return bytes(payload)
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, TimeoutError):
+            raise FmindError("the website request timed out; check your connection and FMIND_PROFILE_URL") from error
+        raise FmindError("could not read the website; check your connection and FMIND_PROFILE_URL") from error
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        raise FmindError("could not read the website; check your connection and FMIND_PROFILE_URL") from error
 
 
 # Each JSON endpoint by the name used in its error messages and the document it serves.
 _DOCUMENTS = {"profile": "portfolio document", "news": "news archive"}
 
 
-def _validate(value: object, shape: object, path: str) -> None:
-    """Check the few nested JSON shapes needed for rendering, without a dependency."""
-    if isinstance(shape, dict) and isinstance(value, dict):
-        for key, expected in shape.items():
-            _validate(value.get(key), expected, f"{path}.{key}")
-    elif isinstance(shape, list) and isinstance(value, list):
+@functools.cache
+def _typeddict_fields(schema: type[Any]) -> tuple[dict[str, Any], frozenset[str]]:
+    """Resolve a TypedDict's field types and required keys once."""
+    return get_type_hints(schema), frozenset(schema.__required_keys__)
+
+
+def _unwrap_optional(value: object, schema: Any) -> tuple[bool, Any]:
+    """Handle `T | None` annotations: return `(True, None)` when None is allowed, else `(False, inner)`."""
+    if not isinstance(schema, types.UnionType):
+        return False, schema
+    members = get_args(schema)
+    if value is None and type(None) in members:
+        return True, None
+    non_none = [member for member in members if member is not type(None)]
+    return False, non_none[0] if len(non_none) == 1 else schema
+
+
+def _invalid(path: str) -> FmindError:
+    name = path.split(".", 1)[0].split("[", 1)[0]
+    return FmindError(f"the {name} endpoint returned an invalid {_DOCUMENTS[name]} at {path}")
+
+
+def _validate(value: object, schema: Any, path: str) -> None:
+    """Validate rendered fields against a TypedDict schema, passing extra upstream fields through."""
+    done, schema = _unwrap_optional(value, schema)
+    if done:
+        return
+    if is_typeddict(schema) and isinstance(value, dict):
+        fields, required = _typeddict_fields(schema)
+        for key, expected in fields.items():
+            if key not in value:
+                if key in required:
+                    raise _invalid(f"{path}.{key}")
+                continue
+            _validate(value[key], expected, f"{path}.{key}")
+        return
+    if get_origin(schema) is list and isinstance(value, list):
+        item_schema = get_args(schema)[0]
         for index, item in enumerate(value):
-            _validate(item, shape[0], f"{path}[{index}]")
-    elif isinstance(shape, type) and type(value) is shape:
+            _validate(item, item_schema, f"{path}[{index}]")
+        return
+    if isinstance(schema, type) and type(value) is schema:
         if isinstance(value, str) and CONTROL_PATTERN.search(value):
             raise FmindError(f"the website returned terminal control characters at {path}")
         return
-    else:
-        # The path starts with the endpoint name, such as `profile.metadata`.
-        name = path.split(".", 1)[0].split("[", 1)[0]
-        raise FmindError(f"the {name} endpoint returned an invalid {_DOCUMENTS[name]} at {path}")
+    raise _invalid(path)
 
 
 def _reject_constant(name: str) -> None:
@@ -335,21 +298,13 @@ def _reject_constant(name: str) -> None:
     raise ValueError(name)
 
 
-def _parse_json(payload: bytes, shape: object, name: str) -> dict[str, Any]:
-    """Decode one of the website's JSON documents, rejecting anything that is not one."""
-    noun = _DOCUMENTS[name]
-    try:
-        document = json.loads(payload, parse_constant=_reject_constant)
-    except (ValueError, RecursionError) as error:
-        raise FmindError(f"the {name} endpoint did not return JSON") from error
-    # Check keys and future fields too: JSON output forwards them even when the
-    # renderer does not consume them. The decoder accepts surrogates and can turn
-    # finite JSON literals such as 1e999 into infinity.
-    pending = [(document, 0)]
+def _check_json_safety(document: object, name: str) -> None:
+    """Reject deep nesting, overflowing floats, and lone surrogates across forwarded fields."""
+    pending: list[tuple[object, int]] = [(document, 0)]
     while pending:
         value, depth = pending.pop()
         if depth > MAX_DEPTH:
-            raise FmindError(f"the {name} endpoint returned a {noun} nested over {MAX_DEPTH} levels")
+            raise FmindError(f"the {name} endpoint returned a {_DOCUMENTS[name]} nested over {MAX_DEPTH} levels")
         if isinstance(value, float) and not math.isfinite(value):
             raise FmindError(f"the {name} endpoint returned a non-finite number")
         if isinstance(value, str):
@@ -361,21 +316,22 @@ def _parse_json(payload: bytes, shape: object, name: str) -> dict[str, Any]:
             pending.extend((item, depth + 1) for item in (*value, *value.values()))
         elif isinstance(value, list):
             pending.extend((item, depth + 1) for item in value)
-    _validate(document, shape, name)
+
+
+def _parse_json(payload: bytes, schema: type[Any], name: str) -> Any:
+    """Decode one of the website's JSON documents, rejecting anything that is not one."""
+    try:
+        document = json.loads(payload, parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as error:
+        raise FmindError(f"the {name} endpoint did not return JSON") from error
+    _check_json_safety(document, name)
+    _validate(document, schema, name)
     return document
 
 
 def parse_profile(payload: bytes) -> Profile:
     """Decode and validate the portfolio document behind every section command."""
-    document = _parse_json(payload, PROFILE_SHAPE, "profile")
-    links = document["thesis"].get("links")
-    if links is not None:
-        _validate(links, [{"label": str, "url": str}], "profile.thesis.links")
-    for index, project in enumerate(document["open_source"]):
-        repo = project.get("repo")
-        if repo is not None:
-            _validate(repo, str, f"profile.open_source[{index}].repo")
-    return cast(Profile, document)
+    return cast(Profile, _parse_json(payload, Profile, "profile"))
 
 
 def _parse_markdown(payload: bytes) -> str:
@@ -398,7 +354,7 @@ def load_profile() -> Profile:
 
 def load_news() -> NewsArchive:
     """Return the daily news archive, on the same origin as the profile."""
-    return cast(NewsArchive, _parse_json(_download(origin_url(NEWS_PATH)), NEWS_SHAPE, "news"))
+    return cast(NewsArchive, _parse_json(_download(origin_url(NEWS_PATH)), NewsArchive, "news"))
 
 
 def load_article(slug: str) -> str:

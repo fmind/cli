@@ -1,0 +1,125 @@
+{
+  "counts": {
+    "broken": 0,
+    "implemented": 19,
+    "skipped": 0,
+    "todo": 0,
+    "total": 19
+  },
+  "formats": [
+    "json",
+    "markdown"
+  ],
+  "modules": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 5,
+        "skipped": 0,
+        "todo": 0,
+        "total": 5
+      },
+      "json": "json/cli.json",
+      "markdown": "cli.md",
+      "slug": "cli",
+      "summary": "Identity card, offline version, live origin fetching, JSON piping, and terminal color control.",
+      "title": "CLI"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 4,
+        "skipped": 0,
+        "todo": 0,
+        "total": 4
+      },
+      "json": "json/content.json",
+      "markdown": "content.md",
+      "slug": "content",
+      "summary": "Default list limits, article search and reading, daily news filtering, and clean refusals.",
+      "title": "Content"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 4,
+        "skipped": 0,
+        "todo": 0,
+        "total": 4
+      },
+      "json": "json/mcp.json",
+      "markdown": "mcp.md",
+      "slug": "mcp",
+      "summary": "Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI boundaries.",
+      "title": "MCP Bridge"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 6,
+        "skipped": 0,
+        "todo": 0,
+        "total": 6
+      },
+      "json": "json/safety.json",
+      "markdown": "safety.md",
+      "slug": "safety",
+      "summary": "Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal guards, and clean exits.",
+      "title": "Safety"
+    }
+  ],
+  "open_items": [],
+  "schema_version": 1,
+  "tags": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 15,
+        "skipped": 0,
+        "todo": 0,
+        "total": 15
+      },
+      "tag": "cli"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 4,
+        "skipped": 0,
+        "todo": 0,
+        "total": 4
+      },
+      "tag": "content"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 3,
+        "skipped": 0,
+        "todo": 0,
+        "total": 3
+      },
+      "tag": "json"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 4,
+        "skipped": 0,
+        "todo": 0,
+        "total": 4
+      },
+      "tag": "mcp"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 8,
+        "skipped": 0,
+        "todo": 0,
+        "total": 8
+      },
+      "tag": "security"
+    }
+  ]
+}
