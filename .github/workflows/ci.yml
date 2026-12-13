@@ -37,7 +37,7 @@ jobs:
       - name: Sync locked environment
         env:
           UV_MALWARE_CHECK: "1"
-        run: uv sync --all-groups --all-extras --locked
+        run: uv sync --all-groups --all-extras --locked --no-editable
       - name: Run canonical gate
         run: mise run all
       - name: Audit dependencies on PR lockfile changes

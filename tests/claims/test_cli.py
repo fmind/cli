@@ -78,18 +78,30 @@ def test_live_origin_has_no_local_cache(run_cli: RunCLI, site_server: SiteFixtur
         assert "CURRENT COMPANY" not in after.stdout
 
     with step("Mutate `/api/news` and verify `fmind news` updates immediately"):
+        news_before = run_cli("--no-color", "news")
+        assert news_before.returncode == 0, news_before.stderr
+        assert news_before.stderr == ""
+        assert "Agents" in news_before.stdout
+
         site_server.news["editions"][0]["items"][0]["title"] = "Fresh Agents"
-        news_out = run_cli("--no-color", "news")
-        assert news_out.returncode == 0, news_out.stderr
-        assert news_out.stderr == ""
-        assert "Fresh Agents" in news_out.stdout
+        news_after = run_cli("--no-color", "news")
+        assert news_after.returncode == 0, news_after.stderr
+        assert news_after.stderr == ""
+        assert "Fresh Agents" in news_after.stdout
+        assert "\nAgents\n" not in news_after.stdout
 
     with step("Mutate `/articles/newer.md` and verify `fmind read` updates immediately"):
+        article_before = run_cli("read", "newer", "--raw")
+        assert article_before.returncode == 0, article_before.stderr
+        assert article_before.stderr == ""
+        assert "The body of the article." in article_before.stdout
+
         site_server.articles["newer"] = "# Newer\n\nUpdated article body.\n"
-        article_out = run_cli("read", "newer", "--raw")
-        assert article_out.returncode == 0, article_out.stderr
-        assert article_out.stderr == ""
-        assert "Updated article body." in article_out.stdout
+        article_after = run_cli("read", "newer", "--raw")
+        assert article_after.returncode == 0, article_after.stderr
+        assert article_after.stderr == ""
+        assert "Updated article body." in article_after.stdout
+        assert "The body of the article." not in article_after.stdout
 
     record(uses_local_cache=False, live_endpoints=["/api/profile", "/api/news", "/articles/<slug>.md"])
 

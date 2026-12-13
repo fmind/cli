@@ -75,13 +75,11 @@ def _check_tokens(tokens: Sequence[Any]) -> None:
             _check_tokens(token.children)
 
 
-def _markdown(source: str, *, code_theme: str | None = None) -> RenderableType:
+def _markdown(source: str, *, code_theme: str = "ansi_light") -> RenderableType:
     """Parse Markdown with hyperlinks disabled and verify decoded tokens stay free of controls."""
     from rich.markdown import Markdown
 
-    rendered = (
-        Markdown(source, code_theme=code_theme, hyperlinks=False) if code_theme else Markdown(source, hyperlinks=False)
-    )
+    rendered = Markdown(source, code_theme=code_theme, hyperlinks=False)
     _check_tokens(rendered.parsed)
     return rendered
 
@@ -310,7 +308,7 @@ def article_body(markdown: str) -> RenderableType:
     The source already opens with the title, summary, date, reading time, tags and
     canonical URL, so nothing is prepended here.
     """
-    return _markdown(markdown, code_theme="ansi_light")
+    return _markdown(markdown)
 
 
 def papers(doc: Profile) -> RenderableType:

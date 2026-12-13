@@ -117,20 +117,12 @@ respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; re
 return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
 
 [tool.ty.rules]
-blanket-ignore-comment = "error" # require `ty: ignore[<rule>]`
-disjoint-cast = "error" # reject impossible casts between non-overlapping types
-division-by-zero = "error" # reject statically known division by zero
-dynamic-function-decorator-return = "error" # prevent untyped decorators from erasing function signatures
-invalid-legacy-positional-parameter = "error" # catch misused `__param` positional-only conventions
-mismatched-enum-name = "error" # keep Enum names aligned with assigned symbols
-mismatched-namedtuple-name = "error" # keep NamedTuple names aligned with assigned symbols
-mismatched-sentinel-name = "error" # keep PEP 661 sentinel names aligned with assigned symbols
-missing-override-decorator = "error" # require PEP 698 `@override` on subclass overrides
-missing-type-argument = "error" # reject bare generics (e.g. `dict` -> `dict[Unknown, Unknown]`)
-possibly-missing-attribute = "error" # catch attributes only assigned on some branches
-possibly-missing-import = "error" # catch conditional imports that may not bind
-possibly-unresolved-reference = "error" # catch variables bound only on some branches
-unsupported-dynamic-base = "error" # reject untypable dynamic class bases
+all = "error" # enable all ty rules, opting out only of noisy gradual-typing checks
+redundant-condition-strict = "ignore"
+truthiness-test-of-none-union = "ignore"
+unsound-assignment = "ignore"
+unsound-return = "ignore"
+unsound-yield = "ignore"
 
 [tool.pytest]
 testpaths = ["tests"]

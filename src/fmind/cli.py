@@ -27,9 +27,11 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 
+_LIMIT_MIN = 1
+_LIMIT_MAX = 200
 JsonOption = Annotated[bool, typer.Option("--json", help="Print the command's data as JSON instead of prose.")]
 # One option name for "how many", on every command that prints a list.
-LimitOption = Annotated[int, typer.Option("--limit", min=1, max=200, help="How many entries to show.")]
+LimitOption = Annotated[int, typer.Option("--limit", min=_LIMIT_MIN, max=_LIMIT_MAX, help="How many entries to show.")]
 
 
 def _version(value: bool) -> None:
@@ -115,7 +117,7 @@ def _emit(
 
 @app.command()
 def whoami(ctx: typer.Context, as_json: JsonOption = False) -> None:
-    """Name, headline, location, featured experience, availability, and contact."""
+    """Identity, location, experience, availability, and links."""
     doc = _doc()
     _emit(
         ctx,
@@ -169,14 +171,14 @@ def community(ctx: typer.Context, as_json: JsonOption = False) -> None:
 
 @app.command()
 def papers(ctx: typer.Context, as_json: JsonOption = False) -> None:
-    """The doctorate and the peer-reviewed publications, with their code."""
+    """Doctorate and peer-reviewed papers, with code links."""
     doc = _doc()
     _emit(ctx, lambda: render.papers(doc), {"thesis": doc["thesis"], "papers": doc["papers"]}, as_json=as_json)
 
 
 @app.command()
 def projects(ctx: typer.Context, limit: LimitOption = 6, as_json: JsonOption = False) -> None:
-    """Open-source repositories and video series; --limit bounds each list."""
+    """Open-source repositories and video series."""
     doc = _doc()
     payload: ProjectsPayload = {
         "open_source": doc["open_source"][:limit],
@@ -234,7 +236,7 @@ def read(
     raw: Annotated[bool, typer.Option("--raw", help="Print the Markdown source instead of rendering it.")] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Read one article in the terminal, from its published Markdown."""
+    """Read one article from its published Markdown."""
     wanted = slug.strip().lower()
     if not wanted:
         raise typer.BadParameter("slug must not be empty", param_hint="SLUG")
@@ -279,11 +281,16 @@ def list_news(
     ] = None,
     limit: Annotated[
         int | None,
-        typer.Option("--limit", min=1, max=200, help="How many editions to show: 1 by default, 10 with terms."),
+        typer.Option(
+            "--limit",
+            min=_LIMIT_MIN,
+            max=_LIMIT_MAX,
+            help="How many editions to show: 1 by default, 10 with terms.",
+        ),
     ] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Daily curated links, newest edition first; terms keep only matching links."""
+    """Daily curated links, newest edition first."""
     try:
         archive = api.load_news()
     except api.FmindError as error:
@@ -305,7 +312,7 @@ def hire(ctx: typer.Context, as_json: JsonOption = False) -> None:
 
 @app.command()
 def mcp(ctx: typer.Context) -> None:
-    """Serve the website's MCP tools, resources, and prompts over protocol-only stdio (uses FMIND_PROFILE_URL)."""
+    """Bridge website MCP tools, resources, and prompts."""
     if ctx.find_root().params["as_json"]:
         raise typer.BadParameter("mcp uses protocol-only stdio; --json applies to portfolio commands")
     try:

@@ -271,11 +271,11 @@ def test_terminal_controls_fail_closed_in_rendered_text_and_escape_in_json_and_e
         assert len(rejected_entity.stderr.splitlines()) == 1
 
     with step("Escape raw control sequences when untrusted CLI input is echoed in stderr errors"):
-        echoed = run_cli("read", "bad\x1b]52;c;bad\x07\x9b2J")
+        echoed = run_cli("read", "bad\x1b]52;c;bad\x07\x9b2J\x7f\u202e")
         assert echoed.returncode == 1
         assert echoed.stdout == ""
         assert echoed.stderr.startswith("fmind: ")
-        for ctrl in ("\x1b", "\x07", "\x9b"):
+        for ctrl in ("\x1b", "\x07", "\x9b", "\x7f", "\u202e"):
             assert ctrl not in echoed.stderr
         assert "Traceback" not in echoed.stderr
         assert len(echoed.stderr.splitlines()) == 1

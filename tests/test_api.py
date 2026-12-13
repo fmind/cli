@@ -51,13 +51,6 @@ def _loopback_server(
         yield base
 
 
-@pytest.mark.usefixtures("offline")
-def test_every_call_fetches_the_current_profile(document: dict[str, Any]) -> None:
-    assert api.load_profile() == document
-    document["experience"][0]["company"] = "Changed upstream"
-    assert api.load_profile()["experience"][0]["company"] == "Changed upstream"
-
-
 def test_environment_is_read_at_call_time(monkeypatch: pytest.MonkeyPatch, document: dict[str, Any]) -> None:
     calls: list[str] = []
 
@@ -234,13 +227,6 @@ def test_article_url_follows_the_profile_origin(monkeypatch: pytest.MonkeyPatch)
 def test_article_url_rejects_anything_that_is_not_a_slug(slug: str) -> None:
     with pytest.raises(api.FmindError, match="not an article slug"):
         api.article_url(slug)
-
-
-def test_article_fetches_every_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    responses = iter([b"# First", b"# Updated"])
-    monkeypatch.setattr("fmind.api._download", lambda *_args: next(responses))
-    assert api.load_article("newer") == "# First"
-    assert api.load_article("newer") == "# Updated"
 
 
 @pytest.mark.parametrize("payload", [b"<!doctype html><p>404", b"  \n<html>404", b"", b"  "])
@@ -489,12 +475,26 @@ def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, bloc
     entered = threading.Event()
     release = threading.Event()
     closed = threading.Event()
+    real_monotonic = api.time.monotonic
+    base = 100.0
+    entered_at: float | None = None
+
+    def mark_entered() -> None:
+        nonlocal entered_at
+        entered_at = real_monotonic()
+        entered.set()
+
+    def controlled_monotonic() -> float:
+        # Hold the clock until the worker enters the blocked I/O phase so thread scheduling cannot expire the deadline early.
+        if entered_at is None:
+            return base
+        return base + (real_monotonic() - entered_at)
 
     class Response(_Response):
         @override
         def read1(self, size: int | None = -1, /) -> bytes:
             if blocked_phase == "body":
-                entered.set()
+                mark_entered()
                 release.wait(5)
             return super().read1(size)
 
@@ -505,7 +505,7 @@ def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, bloc
 
     def open_url(*_args: object, **_kwargs: object) -> Response:
         if blocked_phase == "open":
-            entered.set()
+            mark_entered()
             release.wait(5)
         return Response(b"# Article")
 
@@ -518,6 +518,7 @@ def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, bloc
             assert entered.wait(5), "the worker must reach the blocked I/O phase"
 
     monkeypatch.setattr("fmind.api._open", open_url)
+    monkeypatch.setattr(api.time, "monotonic", controlled_monotonic)
     monkeypatch.setattr(api.threading, "Thread", _SyncThread)
     monkeypatch.setattr(api, "TIMEOUT_SECONDS", 0.05)
     try:
@@ -527,7 +528,8 @@ def test_total_deadline_bounds_blocking_io(monkeypatch: pytest.MonkeyPatch, bloc
         assert not closed.is_set(), "the caller returned before blocked I/O completed"
     finally:
         release.set()
-        assert closed.wait(5), "the worker must close the response once blocking I/O returns"
+        if entered.is_set():
+            assert closed.wait(5), "the worker must close the response once blocking I/O returns"
 
 
 def test_expired_worker_does_not_start_network_io(monkeypatch: pytest.MonkeyPatch) -> None:

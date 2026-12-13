@@ -188,6 +188,15 @@ def run_cli(site_server: SiteFixture) -> RunCLI:
     return _run
 
 
+def _stop_uvicorn(server: uvicorn.Server, thread: threading.Thread, sock: socket.socket) -> None:
+    server.should_exit = True
+    thread.join(timeout=3)
+    if thread.is_alive():
+        server.force_exit = True
+        thread.join(timeout=2)
+    sock.close()
+
+
 @pytest.fixture(scope="module")
 def mcp_profile_url() -> Iterator[str]:
     """Serve the synthetic Streamable HTTP MCP upstream on a real loopback socket."""
@@ -220,22 +229,12 @@ def mcp_profile_url() -> Iterator[str]:
             sock.close()
             raise RuntimeError("loopback MCP upstream exited before startup")
         if time.monotonic() >= deadline:
-            server.should_exit = True
-            thread.join(timeout=3)
-            if thread.is_alive():
-                server.force_exit = True
-                thread.join(timeout=2)
-            sock.close()
+            _stop_uvicorn(server, thread, sock)
             raise RuntimeError("loopback MCP upstream timed out waiting for startup")
         time.sleep(0.02)
 
     try:
         yield f"http://127.0.0.1:{port}/api/profile"
     finally:
-        server.should_exit = True
-        thread.join(timeout=3)
-        if thread.is_alive():
-            server.force_exit = True
-            thread.join(timeout=2)
-        sock.close()
+        _stop_uvicorn(server, thread, sock)
         assert not thread.is_alive(), "loopback MCP upstream thread did not stop cleanly"

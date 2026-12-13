@@ -59,11 +59,6 @@ description = "Run claim tests and regenerate claims/"
 env.TZ = "UTC"
 run = "{{vars.uv}} pytest tests/claims -n auto --dist loadscope --claims"
 
-[tasks.clean]
-alias = "n"
-description = "Remove build artifacts and caches"
-run = "rm -rf .cache .pytest_cache .ruff_cache dist"
-
 [tasks.format]
 alias = "f"
 description = "Format Python sources, docs, and config files"
@@ -91,3 +86,9 @@ alias = "t"
 description = "Run the full offline test suite and verify claims/ matches without writing"
 env.TZ = "UTC"
 run = "{{vars.uv}} pytest -n auto --dist loadscope --claims-check"
+
+[tasks.upgrade]
+alias = "u"
+description = "Upgrade dependencies to latest compatible versions, refusing known malware"
+env = { UV_MALWARE_CHECK = "1" }
+run = "uv sync --all-groups --all-extras --upgrade"

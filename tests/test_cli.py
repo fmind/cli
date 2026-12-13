@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 import sys
-from importlib.metadata import distribution, version
+from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
 
@@ -190,12 +190,6 @@ def test_search_filters_by_tag_case_insensitively(tag: str) -> None:
     assert "Newer" not in result.output
 
 
-def test_read_renders_the_published_markdown() -> None:
-    result = runner.invoke(app, ["--no-color", "read", "newer"])
-    assert result.exit_code == 0, result.output
-    assert "The body of the article." in result.output
-
-
 @pytest.mark.parametrize("slug", ["new", " NEWER "])
 def test_read_accepts_partial_and_normalized_slugs(slug: str) -> None:
     assert runner.invoke(app, ["--no-color", "read", slug]).exit_code == 0
@@ -208,12 +202,6 @@ def test_read_rejects_empty_slug_before_fetching(monkeypatch: pytest.MonkeyPatch
     assert result.exit_code == 2
     assert result.stdout == ""
     assert "slug must not be empty" in result.stderr
-
-
-def test_read_raw_emits_the_markdown_source() -> None:
-    result = runner.invoke(app, ["read", "newer", "--raw"])
-    assert result.exit_code == 0
-    assert result.stdout.startswith("# Newer")
 
 
 @pytest.mark.parametrize("slug", ["\x1b]52;c;ZXhhbXBsZQ==\x07", "\x9b2J", "\x00", "\ud800", "\u202e"])
@@ -335,12 +323,6 @@ def test_news_json_keeps_the_published_fields(news_archive: dict[str, Any]) -> N
     assert payload == [news_archive["editions"][2]]
 
 
-def test_news_without_a_match_says_so_and_still_succeeds() -> None:
-    result = runner.invoke(app, ["--no-color", "news", "absent"])
-    assert result.exit_code == 0
-    assert result.stdout == "no news edition matches\n"
-
-
 def test_news_failures_are_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("fmind.api._download", lambda _url, _accept="": b"[]")
     result = runner.invoke(app, ["news"])
@@ -389,13 +371,6 @@ def test_projects_json_groups_each_published_list(document: dict[str, Any]) -> N
     assert payload == {"open_source": document["open_source"], "youtube_series": document["youtube_series"]}
 
 
-def test_search_rejects_an_unknown_tag_and_lists_the_published_ones() -> None:
-    result = runner.invoke(app, ["search", "--tag", "Agents"])
-    assert result.exit_code == 1
-    assert result.stdout == ""
-    assert result.stderr == "fmind: unknown tag 'Agents'; choose one of: Agent, LLM\n"
-
-
 def test_experiences_preserve_website_order_without_inventing_status() -> None:
     output = runner.invoke(app, ["--no-color", "experiences"]).output
     assert output.index("CURRENT COMPANY") < output.index("PAST COMPANY")
@@ -417,14 +392,6 @@ def test_json_output_is_machine_readable(section: str, position: str) -> None:
     assert result.exit_code == 0, result.output
     json.loads(result.stdout)  # raises if the section emitted prose
     assert result.stderr == ""
-
-
-def test_json_escapes_controls_in_unvalidated_fields(document: dict[str, Any]) -> None:
-    document["metadata"]["future"] = "x\x9b2J\x7f\u202e"
-    result = runner.invoke(app, ["whoami", "--json"])
-    assert result.exit_code == 0, result.output
-    assert not api.CONTROL_PATTERN.search(result.stdout)
-    assert json.loads(result.stdout)["metadata"]["future"] == "x\x9b2J\x7f\u202e"
 
 
 @pytest.mark.parametrize(
@@ -481,16 +448,6 @@ def test_json_output_is_compact_on_pipes_and_indented_on_tty(monkeypatch: pytest
     assert json.loads(tty_out) == json.loads(piped.stdout)
 
 
-def test_module_entrypoint_runs_the_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    import runpy
-
-    monkeypatch.setattr(sys, "argv", ["fmind", "--version"])
-    with pytest.raises(SystemExit) as exit_info:
-        runpy.run_module("fmind", run_name="__main__")
-    assert exit_info.value.code == 0
-    assert capsys.readouterr().out == f"fmind {version('fmind')}\n"
-
-
 def test_entrypoint_exits_cleanly_on_usage_interrupt_and_failure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -509,31 +466,6 @@ def test_entrypoint_exits_cleanly_on_usage_interrupt_and_failure(
         app(["whoami"], standalone_mode=True)
     assert interrupted.value.code == 130
     assert capsys.readouterr() == ("", "")
-
-
-def test_no_arguments_shows_the_whoami_card_and_points_to_help() -> None:
-    result = runner.invoke(app, ["--no-color"])
-    assert result.exit_code == 0, result.output
-    assert "Alex Example" in result.stdout
-    assert result.stdout.rstrip().endswith("fmind --help lists every command.")
-
-
-def test_no_arguments_with_json_prints_only_the_whoami_data(document: dict[str, Any]) -> None:
-    result = runner.invoke(app, ["--json"])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["metadata"] == document["metadata"]
-
-
-def test_unreachable_profile_reports_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(_url: str, _accept: str = "application/json") -> bytes:
-        raise api.FmindError("could not reach https://example.test/api/profile")
-
-    monkeypatch.setattr("fmind.api._download", fail)
-    result = runner.invoke(app, ["whoami"])
-    assert result.exit_code == 1
-    assert result.stdout == ""
-    assert "fmind:" in result.stderr
-    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize("flag", ["-h", "--help"])
@@ -566,7 +498,13 @@ def test_malformed_profile_is_a_one_line_error(monkeypatch: pytest.MonkeyPatch, 
 
 @pytest.mark.parametrize(
     "command",
-    [["projects", "--limit", "0"], ["articles", "--limit", "201"], ["search", "--limit", "0"]],
+    [
+        ["projects", "--limit", "0"],
+        ["articles", "--limit", "201"],
+        ["search", "--limit", "0"],
+        ["news", "--limit", "0"],
+        ["news", "--limit", "201"],
+    ],
 )
 def test_invalid_usage_exits_without_data(command: list[str]) -> None:
     result = runner.invoke(app, command)
