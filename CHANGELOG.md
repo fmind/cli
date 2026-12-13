@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [4.0.0] - 2026-12-13
+
+### 🚀 Features
+
+- _(python)_ [**breaking**] Require Python 3.15 or newer (`uvx fmind` provisions a compatible interpreter automatically)
+- _(cli)_ [**breaking**] Drop built-in `$PAGER` spawning so `fmind read` writes directly to stdout (pipe to a pager if desired)
+
+### 🧹 Miscellaneous
+
+- _(api)_ Validate profile and news payloads directly from `TypedDict` schemas in `fmind.models` and cap HTTP redirects at 3 hops
+- _(tests)_ Add black-box loopback and subprocess living specifications with `pytest-claims` under `tests/claims/` and `claims/`
+
 ## [3.0.5] - 2026-12-07
 
 ### 🐛 Bug Fixes

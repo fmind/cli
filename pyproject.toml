@@ -2,7 +2,7 @@
 # Docs: https://packaging.python.org/en/latest/specifications/pyproject-toml/
 [project]
 name = "fmind"
-version = "3.0.5"
+version = "4.0.0"
 description = "Read Médéric Hurier's portfolio and daily tech news from the terminal, or bridge its MCP server over stdio."
 readme = "README.md"
 license = "MIT"
