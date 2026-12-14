@@ -39,7 +39,7 @@ Stateless with no local cache, and **no portfolio facts live in this repo** (pub
 - **Preview claims to stdout**: `TZ=UTC uv run --locked --all-extras pytest tests/claims/<file>.py --claims-preview`
 - **Regenerate claims**: `mise run claims`
 - **Format**: `mise run format`
-- **Full gate**: `mise run all` (static checks, tests with claims check, build; list all via `mise tasks`).
+- **Full gate**: `mise run all` (static checks, tests with claims check, build; CI sets `UV_NO_EDITABLE=1` to test the installed wheel; list all via `mise tasks`).
 - **Live smoke**: `mise run smoke` (`tests/smoke.py`, manual pre-release check).
 - **Release**: Follow [release](.agents/skills/release/SKILL.md).
 

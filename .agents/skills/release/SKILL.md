@@ -52,13 +52,18 @@ git push origin refs/tags/vX.Y.Z
 - On a transient CD failure, rerun only failed jobs (PyPI upload skips existing files).
 
 ```bash
+release_sha="$(git rev-parse HEAD)"
+git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
 tmp="$(mktemp -d)"
 gh release download vX.Y.Z -R fmind/cli -D "$tmp"
 for f in "$tmp"/*.whl "$tmp"/*.tar.gz; do
-  gh attestation verify "$f" -R fmind/cli
+  gh attestation verify "$f" -R fmind/cli \
+    --signer-workflow fmind/cli/.github/workflows/cd.yml \
+    --source-ref refs/tags/vX.Y.Z \
+    --source-digest "$release_sha"
 done
 rm -rf "$tmp"
-uvx --refresh fmind@X.Y.Z --version
+UV_MALWARE_CHECK=1 uvx --refresh fmind@X.Y.Z --version
 # on transient CD failure:
 gh run rerun <run-id> --failed
 ```
