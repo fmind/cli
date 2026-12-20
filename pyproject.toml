@@ -50,14 +50,12 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv]
 # 48h supply-chain cooldown matching mise.toml; override per package only with a bounded cutoff.
 exclude-newer = "2d"
-# Bounded cutoff for first-party pytest-claims 0.1.2 (published 2026-12-13T13:06Z); drop after 2026-12-15.
-exclude-newer-package = { pytest-claims = "2026-12-13T13:10:00Z" }
 no-build = true
 preview-features = ["audit-command", "malware-check"]
 
