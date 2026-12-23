@@ -61,11 +61,12 @@ Running `fmind` with no subcommand shows `whoami`.
 | `fmind sites`                  | Interactive tools published alongside the writing             |
 | `fmind hire`                   | Services available to book                                    |
 
-**MCP**
+**MCP and shell completions**
 
-| Command     | Shows                                            |
-| ----------- | ------------------------------------------------ |
-| `fmind mcp` | Built-in stdio MCP bridge to `www.fmind.dev/mcp` |
+| Command                                    | Shows                                                        |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| `fmind mcp`                                | Built-in stdio MCP bridge to `www.fmind.dev/mcp`             |
+| `fmind completion <bash\|zsh\|fish\|pwsh>` | Shell completion script for `bash`, `zsh`, `fish`, or `pwsh` |
 
 **Shared options**
 

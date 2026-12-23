@@ -173,7 +173,7 @@ func ValidateHTTPURL(raw string) (*url.URL, error) {
 	}
 	if port := u.Port(); port != "" {
 		p, err := strconv.Atoi(port)
-		if err != nil || p < 0 || p > 65535 {
+		if err != nil || p < 1 || p > 65535 {
 			return nil, invalid
 		}
 	}

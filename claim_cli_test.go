@@ -229,6 +229,10 @@ func TestClaimCLIColor(t *testing.T) {
 			if flagOff.code != 0 || flagOff.stderr != "" || !strings.Contains(flagOff.stdout, "Alex Example") || strings.Contains(flagOff.stdout, "\x1b") {
 				c.Fatalf("--no-color got %+v", flagOff)
 			}
+			flagAfter := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "TERM": "xterm-256color"}, "whoami", "--no-color")
+			if flagAfter.code != 0 || flagAfter.stderr != "" || !strings.Contains(flagAfter.stdout, "Alex Example") || strings.Contains(flagAfter.stdout, "\x1b") {
+				c.Fatalf("whoami --no-color got %+v", flagAfter)
+			}
 			envOff := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "NO_COLOR": "1", "TERM": "xterm-256color"}, "whoami")
 			if envOff.code != 0 || envOff.stderr != "" || !strings.Contains(envOff.stdout, "Alex Example") || strings.Contains(envOff.stdout, "\x1b") {
 				c.Fatalf("NO_COLOR=1 got %+v", envOff)

@@ -84,6 +84,8 @@ func TestValidateHTTPURL(t *testing.T) {
 		"https://example.test/\x1b]8;;",
 		"https://example.test/\u202e",
 		"https://example.test/\r",
+		"http://127.0.0.1:0/api/profile",
+		"https://example.test:0/api/profile",
 	}
 	for _, raw := range invalid {
 		_, err := api.ValidateHTTPURL(raw)

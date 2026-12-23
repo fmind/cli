@@ -233,3 +233,26 @@ func TestArticlesDateRuneSafeSlicing(t *testing.T) {
 		t.Fatalf("Articles sliced multibyte date unexpectedly: %q", out)
 	}
 }
+
+func TestMarkdownListWrapRespectsWidth(t *testing.T) {
+	t.Parallel()
+	src := strings.Join([]string{
+		"- First bullet item containing enough words to require wrapping cleanly inside thirty two columns.",
+		"  - Nested bullet item with several longish words to confirm inner indentation reduces wrap width.",
+		"10. Ordered list item with a wider marker prefix that must still wrap within the terminal width.",
+		"",
+	}, "\n")
+	sgrRe := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	for _, colored := range []bool{false, true} {
+		out, err := render.ArticleBody(src, render.Options{Color: colored, Width: 32})
+		if err != nil {
+			t.Fatalf("ArticleBody(color=%v) error: %v", colored, err)
+		}
+		for i, line := range strings.Split(out, "\n") {
+			plain := sgrRe.ReplaceAllString(line, "")
+			if w := utf8.RuneCountInString(plain); w > 32 {
+				t.Errorf("color=%v line %d width %d > 32: %q", colored, i, w, plain)
+			}
+		}
+	}
+}

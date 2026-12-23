@@ -52,6 +52,9 @@ func newRootCommand(env *runEnv, unknownCmd *string) *cli.Command {
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
 			if c.Bool("version") {
+				if c.Args().Len() > 0 {
+					return ctx, cli.Exit(fmt.Errorf("unexpected argument with --version: %s", c.Args().First()), exitUsage)
+				}
 				if err := writeOut(env.stdout, fmt.Sprintf("fmind %s\n", env.version)); err != nil {
 					return ctx, err
 				}

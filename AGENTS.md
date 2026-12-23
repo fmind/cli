@@ -6,26 +6,26 @@ Stateless with no local cache, and no portfolio facts live in this repository (p
 
 ## Principles
 
-- Fetch all endpoints live from `FMIND_PROFILE_URL` with no local cache, validating only rendered fields so new upstream fields pass through.
-- Validate inputs and remote responses strictly, enforcing bounded exchanges, safe redirects (no scheme or HTTPS downgrades), and terminal control-sequence guards.
-- Surface failures as one-line `fmind: ...` stderr errors with no tracebacks, keeping stdout pipe-safe and `--json` composable.
-- Keep MCP stdio stdout protocol-only, forwarding tools, resources, and prompts dynamically for a POST-only upstream without caching or cookies while respecting proxies and cancellation.
-- Keep test fixtures synthetic, edit tests or [claims/CONTEXT.md](claims/CONTEXT.md) rather than generated files under `claims/`, and verify newly consumed fields live before release.
+- **Live stateless origin**: Fetch all endpoints live from `FMIND_PROFILE_URL` with no local cache, validating only rendered fields so new upstream fields pass through.
+- **Fail-closed validation**: Validate inputs and remote responses strictly, enforcing bounded exchanges, safe redirects (no scheme or HTTPS downgrades), and terminal control-sequence guards.
+- **Clean CLI contract**: Surface failures as one-line `fmind: ...` stderr errors with no tracebacks, keeping stdout pipe-safe and `--json` composable.
+- **Protocol-only MCP stdio**: Keep MCP stdio stdout protocol-only, forwarding tools, resources, and prompts dynamically for a POST-only upstream without caching or cookies while respecting proxies and cancellation.
+- **Synthetic fixtures and living specs**: Keep test fixtures synthetic, edit tests or [claims/CONTEXT.md](claims/CONTEXT.md) rather than generated files under `claims/`, and verify newly consumed fields live before release.
 
 ## Commands
 
-- Install: `mise run install`
-- Format: `mise run format`
-- Test and claims check: `mise run test`
-- Focused test: `TZ=UTC go test -race -count=1 -run TestName ./...`
-- Regenerate claims: `mise run claims`
-- Full gate: `mise run all`
-- Vulnerability scan: `mise run vuln`
-- Live smoke: `mise run smoke`
-- Release: follow [release](.agents/skills/release/SKILL.md).
+- **Install**: `mise run install`
+- **Format**: `mise run format`
+- **Test and claims check**: `mise run test`
+- **Focused test**: `TZ=UTC go test -race -count=1 -run TestName ./...`
+- **Regenerate claims**: `mise run claims`
+- **Full gate**: `mise run all`
+- **Vulnerability scan**: `mise run vuln`
+- **Live smoke**: `mise run smoke`
+- **Release**: follow [release](.agents/skills/release/SKILL.md).
 
 ## Layout
 
-- Go packages: thin CLI entrypoint under `cmd/fmind/` and cohesive `internal/` packages (including the build-tagged live smoke test).
-- Specs: `claim_*_test.go` acceptance tests and committed living specs under `claims/`.
-- Skills and docs: `.agents/skills/` for repo workflows, [README.md](README.md) for usage, and `fmind/.github` for community and security defaults.
+- **Go packages**: thin CLI entrypoint under `cmd/fmind/` and cohesive `internal/` packages (including the build-tagged live smoke test).
+- **Specs**: `claim_*_test.go` acceptance tests and committed living specs under `claims/`.
+- **Skills and docs**: `.agents/skills/` for repo workflows, [README.md](README.md) for usage, and `fmind/.github` for community and security defaults.

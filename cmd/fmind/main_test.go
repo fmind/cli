@@ -46,6 +46,7 @@ func TestCLIBinary(t *testing.T) {
 		{"unknown-subcommand"},
 		{"articles", "--unknown-flag"},
 		{"whoami", "unexpected-arg"},
+		{"--version", "whoami"},
 	} {
 		bad := exec.CommandContext(t.Context(), bin, tc...)
 		var stdout, stderr bytes.Buffer

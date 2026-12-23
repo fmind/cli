@@ -148,7 +148,7 @@ func (r *mdRenderer) renderBlock(node ast.Node, prefix string) {
 				idx++
 			}
 			indent := prefix + strings.Repeat(" ", len([]rune(marker)))
-			sub := &mdRenderer{src: r.src, colored: r.colored, width: r.width}
+			sub := &mdRenderer{src: r.src, colored: r.colored, width: max(20, r.width-len([]rune(indent)))}
 			sub.renderBlocks(item, "")
 			lines := strings.Split(strings.TrimRight(sub.out.String(), "\n"), "\n")
 			for i, line := range lines {

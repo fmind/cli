@@ -104,6 +104,12 @@ func TestVersionAndHelpOffline(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "--limit") || errOut != "" {
 		t.Fatalf("subcommand -h got (%d, %q, %q)", code, out, errOut)
 	}
+	for _, args := range [][]string{{"--version", "whoami"}, {"--version", "extra"}} {
+		code, out, errOut = runCLI(t, args...)
+		if code != 2 || out != "" || !strings.HasPrefix(errOut, "fmind: ") {
+			t.Fatalf("%v got (%d, %q, %q), want exit 2 with fmind: stderr", args, code, out, errOut)
+		}
+	}
 }
 
 func TestSectionsAndInterspersedSearchAndRead(t *testing.T) {
