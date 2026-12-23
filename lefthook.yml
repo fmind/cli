@@ -8,16 +8,12 @@ pre-commit:
       glob: "*.{json,jsonc,md,toml,yaml,yml}"
       run: dprint fmt --allow-no-files -- {staged_files}
       stage_fixed: true
-    - name: sort Python imports
-      glob: "*.py"
-      run: uv run --locked --no-sync ruff check --select=I --fix-only -- {staged_files}
-      stage_fixed: true
-    - name: format Python
-      glob: "*.py"
-      run: uv run --locked --no-sync ruff format -- {staged_files}
+    - name: format Go
+      glob: "*.go"
+      run: golangci-lint fmt -- {staged_files}
       stage_fixed: true
     - name: check leaks (staged)
-      run: bash -euo pipefail -c 'git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ | betterleaks stdin --git-diff --redact=100 --no-banner'
+      run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
 pre-push:
   jobs:
     - name: run check

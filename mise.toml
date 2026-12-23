@@ -1,12 +1,13 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Fail early on a mise older than the one CI pins
-min_version = "2026.12.11"
+# Fail early on a mise older than the baseline this repo requires.
+min_version = "2026.12.12"
 
 [settings]
 lockfile = true
-lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64", "windows-x64"]
+locked_require_checksum = true
 # 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
@@ -15,75 +16,95 @@ task.run_auto_install = false
 [tool_config]
 locked = true
 
+[task_config]
+dir = "{{config_root}}"
+
 [vars]
-uv = "uv run --locked --all-extras"
+govulncheck_version = "v1.11.0"
+
+[env]
+GOTOOLCHAIN = "local"
 
 [tools]
-arbitre = "3.0.0"
-betterleaks = "2.0.3"
-dprint = "0.67.1"
-lefthook = "2.3.1"
-python = "3.15.3"
+arbitre = { version = "3.1.0", os = ["linux", "macos"] }
+betterleaks = { version = "2.0.3", os = ["linux", "macos"] }
+dprint = { version = "0.67.1", os = ["linux", "macos"] }
+go = "1.27.5"
+golangci-lint = { version = "2.16.0", os = ["linux", "macos"] }
+goreleaser = { version = "2.20.6", os = ["linux", "macos"] }
+gotestsum = "1.13.0"
+lefthook = { version = "2.3.3", os = ["linux", "macos"] }
+lychee = { version = "0.24.2", os = ["linux", "macos"] }
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
-shellcheck = "0.12.0"
-uv = "0.14.0"
+shellcheck = { version = "0.12.0", os = ["linux", "macos"] }
 
 [tasks.all]
-description = "Run static checks, unified tests with claims verification, and build"
+description = "Run check, test, and build"
 run = [{ task = "check" }, { task = "test" }, { task = "build" }]
 
 [tasks.build]
-description = "Build the wheel and source distribution"
-sources = ["pyproject.toml", "README.md", "LICENSE", "src/**/*"]
-outputs = ["dist/*.whl", "dist/*.tar.gz"]
-run = "uv build --clear --no-sources"
+description = "Compile all Go packages"
+env = { CGO_ENABLED = "0" }
+run = "go build -trimpath ./..."
 
 [tasks.check]
-description = "Run all static checks"
+description = "Run all offline static checks"
 output = "summary"
 run = [
-  "{{vars.uv}} ruff check",
-  "{{vars.uv}} ruff format --check",
-  "{{vars.uv}} ty check",
-  "uv lock --check",
+  "golangci-lint config verify",
+  "golangci-lint fmt --diff",
+  "golangci-lint run ./...",
+  "go mod tidy -diff",
+  "go mod verify",
+  "goreleaser check",
   "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
   "dprint check",
+  "lychee --offline --include-fragments --no-progress --extensions md .",
   "arbitre --strict-exit",
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
 [tasks.claims]
-description = "Run claim tests and regenerate claims/"
+description = "Regenerate living specifications under claims/"
 env.TZ = "UTC"
-run = "{{vars.uv}} pytest tests/claims -n auto --dist loadscope --claims"
+run = "go tool go-claims generate -race ./..."
+
+[tasks.clean]
+description = "Remove build artifacts and temporary coverage files"
+run = "rm -rf bin dist tmp coverage.out"
 
 [tasks.format]
-description = "Format Python sources, docs, and config files"
+description = "Format Go sources, docs, and config files"
 run = [
-  "{{vars.uv}} ruff check --select=I --fix-only",
-  "{{vars.uv}} ruff format",
+  "golangci-lint fmt",
   "dprint fmt --allow-no-files",
 ]
 
 [tasks.install]
-description = "Sync the locked environment, refusing known malware, and install git hooks"
-env = { UV_MALWARE_CHECK = "1" }
-run = [
-  "uv sync --all-groups --all-extras --locked",
-  "lefthook install",
-]
+description = "Download Go modules and install Git hooks"
+run = ["go mod download", "lefthook install"]
 
 [tasks.smoke]
-description = "Exercise every command against the live site"
-run = "{{vars.uv}} python -m tests.smoke"
+description = "Exercise every command and live MCP bridge against www.fmind.dev"
+run = "go test -tags=smoke -count=1 -v ./internal/smoke"
 
 [tasks.test]
-description = "Run the full offline test suite and verify claims/ matches without writing"
+description = "Run offline tests and verify claims/ drift in one pass"
 env.TZ = "UTC"
-run = "{{vars.uv}} pytest -n auto --dist loadscope --claims-check"
+run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
 
 [tasks.upgrade]
-description = "Upgrade Python dependencies to latest compatible versions, refusing known malware"
-env = { UV_MALWARE_CHECK = "1" }
-run = "uv sync --all-groups --all-extras --upgrade"
+description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
+run = ["go get -u ./...", "go mod tidy"]
+
+[tasks.vuln]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
+
+[tasks.watch]
+description = "Re-run the test suite on file changes"
+env.TZ = "UTC"
+run = "gotestsum --watch --format pkgname --format-hide-empty-pkg -- -race ./..."

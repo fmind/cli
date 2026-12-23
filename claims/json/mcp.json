@@ -49,7 +49,7 @@
             },
             {
               "status": "passed",
-              "title": "Verify zero warnings and empty stderr after bridge shutdown"
+              "title": "Verify zero stderr output after bridge shutdown"
             }
           ]
         },
@@ -100,7 +100,7 @@
             },
             {
               "status": "passed",
-              "title": "Verify zero warnings and empty stderr after bridge shutdown"
+              "title": "Verify zero stderr output after bridge shutdown"
             }
           ]
         }
@@ -108,13 +108,13 @@
       "declared_status": "implemented",
       "id": "MCP-BRIDGE",
       "id_explicit": true,
-      "qualname": "test_mcp_stdio_bridge_forwards_surface",
+      "qualname": "TestClaimMCPBridge",
       "section": null,
       "source": {
-        "path": "tests/claims/test_mcp.py"
+        "path": "claim_mcp_test.go"
       },
       "status": "implemented",
-      "summary": "Spawning `python -W error -m fmind mcp` forwards the upstream surface over protocol-only stdio with zero\nwarnings or stderr output across `auto` and `legacy` MCP client modes.",
+      "summary": "Spawning fmind mcp forwards the upstream surface over protocol-only stdio with zero stderr output across auto and legacy MCP protocol modes.",
       "tags": [
         "mcp"
       ],
@@ -153,13 +153,13 @@
       "declared_status": "implemented",
       "id": "MCP-ERROR",
       "id_explicit": true,
-      "qualname": "test_mcp_startup_failures_are_one_line_stderr",
+      "qualname": "TestClaimMCPError",
       "section": null,
       "source": {
-        "path": "tests/claims/test_mcp.py"
+        "path": "claim_mcp_test.go"
       },
       "status": "implemented",
-      "summary": "Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one\n`fmind:` stderr line without tracebacks or userinfo.",
+      "summary": "Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one fmind: stderr line without tracebacks or userinfo.",
       "tags": [
         "mcp",
         "security"
@@ -201,13 +201,13 @@
       "declared_status": "implemented",
       "id": "MCP-ISOLATION",
       "id_explicit": true,
-      "qualname": "test_mcp_bridge_isolates_per_request_errors",
+      "qualname": "TestClaimMCPIsolation",
       "section": null,
       "source": {
-        "path": "tests/claims/test_mcp.py"
+        "path": "claim_mcp_test.go"
       },
       "status": "implemented",
-      "summary": "Failing tool or resource calls return protocol errors to the client without crashing the stdio session or\npolluting stderr.",
+      "summary": "Failing tool or resource calls return protocol errors to the client without crashing the stdio session or polluting stderr.",
       "tags": [
         "mcp",
         "security"
@@ -238,13 +238,13 @@
       "declared_status": "implemented",
       "id": "MCP-NO-JSON",
       "id_explicit": true,
-      "qualname": "test_mcp_rejects_json_flag",
+      "qualname": "TestClaimMCPNoJSON",
       "section": null,
       "source": {
-        "path": "tests/claims/test_mcp.py"
+        "path": "claim_mcp_test.go"
       },
       "status": "implemented",
-      "summary": "Because `fmind mcp` owns stdout for JSON-RPC, passing `--json` before or after `mcp` exits with code 2,\nempty stdout, and zero tracebacks without touching the origin.",
+      "summary": "Because fmind mcp owns stdout for JSON-RPC, passing --json before or after mcp exits with code 2, empty stdout, and zero tracebacks without touching the origin.",
       "tags": [
         "cli",
         "mcp"

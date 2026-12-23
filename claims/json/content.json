@@ -39,11 +39,11 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Verify default JSON counts for `articles`, `search`, `projects`, and `news`"
+              "title": "Verify default JSON counts for articles, search, projects, and news"
             },
             {
               "status": "passed",
-              "title": "Verify explicit `--limit` minimum and maximum boundary values succeed"
+              "title": "Verify explicit --limit minimum and maximum boundary values succeed"
             }
           ]
         }
@@ -51,13 +51,13 @@
       "declared_status": "implemented",
       "id": "CONTENT-LIMITS",
       "id_explicit": true,
-      "qualname": "test_default_limits_and_bounds",
+      "qualname": "TestClaimContentLimits",
       "section": null,
       "source": {
-        "path": "tests/claims/test_content.py"
+        "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "The `articles`, `search`, `projects`, and `news` commands return bounded default slices and accept explicit\n`--limit` values between the minimum and maximum bounds.",
+      "summary": "The articles, search, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
       "tags": [
         "cli",
         "content",
@@ -100,13 +100,13 @@
       "declared_status": "implemented",
       "id": "CONTENT-NEWS",
       "id_explicit": true,
-      "qualname": "test_news_shows_latest_by_default_and_filters_older_editions",
+      "qualname": "TestClaimContentNews",
       "section": null,
       "source": {
-        "path": "tests/claims/test_content.py"
+        "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "`fmind news` returns only the newest edition when unfiltered, searches older editions keeping only links\nmatching all terms, and exits cleanly when nothing matches.",
+      "summary": "fmind news returns only the newest edition when unfiltered, searches older editions keeping only links matching all terms, and exits cleanly when nothing matches.",
       "tags": [
         "cli",
         "content"
@@ -132,11 +132,11 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Read a unique partial slug in both rendered terminal and `--raw` Markdown modes"
+              "title": "Read a unique partial slug in both rendered terminal and --raw Markdown modes"
             },
             {
               "status": "passed",
-              "title": "Refuse a missing dash-prefixed slug with a shell-safe `fmind search --` hint"
+              "title": "Refuse a missing dash-prefixed slug with a shell-safe fmind search -- hint"
             },
             {
               "status": "passed",
@@ -148,13 +148,13 @@
       "declared_status": "implemented",
       "id": "CONTENT-READ",
       "id_explicit": true,
-      "qualname": "test_read_resolves_partial_slugs_and_refuses_missing_or_ambiguous_slugs",
+      "qualname": "TestClaimContentRead",
       "section": null,
       "source": {
-        "path": "tests/claims/test_content.py"
+        "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "`fmind read` renders terminal prose or emits raw Markdown via `--raw`, suggests a shell-safe `fmind search`\ncommand on misses, and truncates long ambiguous slug lists.",
+      "summary": "fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind search command on misses, and truncates long ambiguous slug lists.",
       "tags": [
         "cli",
         "content"
@@ -176,11 +176,11 @@
           "steps": [
             {
               "status": "passed",
-              "title": "List published tags and filter articles by multiple terms plus case-insensitive `--tag`"
+              "title": "List published tags and filter articles by multiple terms plus case-insensitive --tag"
             },
             {
               "status": "passed",
-              "title": "Reject an unknown `--tag` with a one-line stderr error listing valid tags"
+              "title": "Reject an unknown --tag with a one-line stderr error listing valid tags"
             }
           ]
         }
@@ -188,13 +188,13 @@
       "declared_status": "implemented",
       "id": "CONTENT-SEARCH",
       "id_explicit": true,
-      "qualname": "test_search_matches_terms_and_tags_and_rejects_unknown_tag",
+      "qualname": "TestClaimContentSearch",
       "section": null,
       "source": {
-        "path": "tests/claims/test_content.py"
+        "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "`fmind tags` prints `search --tag` hints, `fmind search` requires all query terms and matches `--tag`\ncase-insensitively, and an unknown `--tag` fails closed listing published tags.",
+      "summary": "fmind tags prints search --tag hints, fmind search requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
       "tags": [
         "cli",
         "content"

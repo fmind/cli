@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Docs: https://goreleaser.com/customization/
+version: 2
+project_name: fmind
+builds:
+  - main: ./cmd/fmind
+    binary: fmind
+    env:
+      - CGO_ENABLED=0
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+archives:
+  - formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      owner: root
+      group: root
+      mode: 0o755
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE*
+        info:
+          owner: root
+          group: root
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: README*
+        info:
+          owner: root
+          group: root
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+checksum:
+  name_template: checksums.txt
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^style:"
+      - "^test:"
+release:
+  prerelease: auto
+  replace_existing_draft: true
+homebrew_casks:
+  - name: fmind
+    binaries:
+      - fmind
+    repository:
+      owner: fmind
+      name: homebrew-tap
+    directory: Casks
+    homepage: "https://www.fmind.dev/"
+    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    license: MIT
+    skip_upload: true
+scoops:
+  - name: fmind
+    repository:
+      owner: fmind
+      name: scoop-bucket
+    directory: bucket
+    homepage: "https://www.fmind.dev/"
+    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    license: MIT
+    skip_upload: true

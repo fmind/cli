@@ -23,7 +23,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Reject a response whose `Content-Length` exceeds the byte ceiling"
+              "title": "Reject a response whose Content-Length exceeds the byte ceiling"
             },
             {
               "status": "passed",
@@ -35,13 +35,13 @@
       "declared_status": "implemented",
       "id": "SAFE-BOUNDS",
       "id_explicit": true,
-      "qualname": "test_payload_size_and_json_depth_limits_fail_closed",
+      "qualname": "TestClaimSafeBounds",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty\nstdout, and a single `fmind:` stderr line.",
+      "summary": "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single fmind: stderr line.",
       "tags": [
         "cli",
         "security"
@@ -99,13 +99,13 @@
       "declared_status": "implemented",
       "id": "SAFE-ORIGIN",
       "id_explicit": true,
-      "qualname": "test_origin_failures_are_one_line_stderr",
+      "qualname": "TestClaimSafeOrigin",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "HTTP errors, malformed JSON, missing required fields, HTML served instead of Markdown, and unreachable origins\nexit with code 1, empty stdout, and a single `fmind:` stderr line.",
+      "summary": "HTTP errors, malformed JSON, missing required fields, HTML served instead of Markdown, and unreachable origins exit with code 1, empty stdout, and a single fmind: stderr line.",
       "tags": [
         "cli",
         "security"
@@ -136,13 +136,13 @@
       "declared_status": "implemented",
       "id": "SAFE-PROFILE-URL",
       "id_explicit": true,
-      "qualname": "test_invalid_or_credentialed_profile_url_fails_closed",
+      "qualname": "TestClaimSafeProfileURL",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Non-HTTP schemes and `FMIND_PROFILE_URL` values containing userinfo fail closed with exit code 1, empty\nstdout, and a single sanitized `fmind:` stderr line.",
+      "summary": "Non-HTTP schemes and FMIND_PROFILE_URL values containing userinfo fail closed with exit code 1, empty stdout, and a single sanitized fmind: stderr line.",
       "tags": [
         "cli",
         "security"
@@ -176,7 +176,7 @@
             },
             {
               "status": "passed",
-              "title": "Reject `ftp://`, `file://`, and live-loopback credentialed redirects without leaking userinfo"
+              "title": "Reject ftp://, file://, and live-loopback credentialed redirects without leaking userinfo"
             }
           ]
         }
@@ -184,13 +184,13 @@
       "declared_status": "implemented",
       "id": "SAFE-REDIRECT",
       "id_explicit": true,
-      "qualname": "test_redirects_follow_up_to_three_safe_hops_and_reject_unsafe_targets",
+      "qualname": "TestClaimSafeRedirect",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Safe same-origin redirects succeed up to the hop cap, while excess hops, `ftp://`, `file://`, and\ncredentialed redirect targets fail closed with one stderr line and no leaked userinfo.",
+      "summary": "Safe same-origin redirects succeed up to the hop cap, while excess hops, ftp://, file://, and credentialed redirect targets fail closed with one stderr line and no leaked userinfo.",
       "tags": [
         "security"
       ],
@@ -219,7 +219,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Escape C0, C1 CSI, DEL, and bidi controls in unvalidated pass-through `--json` fields"
+              "title": "Escape C0, C1 CSI, DEL, and bidi controls in unvalidated pass-through --json fields"
             },
             {
               "status": "passed",
@@ -235,13 +235,13 @@
       "declared_status": "implemented",
       "id": "SAFE-TERMINAL",
       "id_explicit": true,
-      "qualname": "test_terminal_controls_fail_closed_in_rendered_text_and_escape_in_json_and_errors",
+      "qualname": "TestClaimSafeTerminal",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Control characters fail closed in validated profile fields and fetched Markdown, while unvalidated `--json`\nfields and echoed CLI error messages escape C0, C1, DEL, and bidi codes.",
+      "summary": "Control characters fail closed in validated profile fields and fetched Markdown, while unvalidated --json fields and echoed CLI error messages escape C0, C1, DEL, and bidi codes.",
       "tags": [
         "cli",
         "json",
@@ -291,13 +291,13 @@
       "declared_status": "implemented",
       "id": "SAFE-USAGE",
       "id_explicit": true,
-      "qualname": "test_invalid_usage_exits_two_offline_without_stdout",
+      "qualname": "TestClaimSafeUsage",
       "section": null,
       "source": {
-        "path": "tests/claims/test_safety.py"
+        "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Out-of-range `--limit` values, empty `read` slugs, and unknown subcommands exit with code 2, empty stdout,\na helpful stderr diagnostic, and zero tracebacks without contacting the origin.",
+      "summary": "Out-of-range --limit values, empty read slugs, and unknown subcommands exit with code 2, empty stdout, and a helpful stderr diagnostic without contacting the origin.",
       "tags": [
         "cli",
         "security"

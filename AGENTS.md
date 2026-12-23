@@ -1,51 +1,31 @@
 # AGENTS.md
 
-Thin Python CLI rendering live data from `www.fmind.dev` and bridging its `/mcp` server over stdio.
+Thin Go CLI rendering live data from `www.fmind.dev` and bridging its `/mcp` server over stdio.
 
-Stateless with no local cache, and **no portfolio facts live in this repo** (publish new data on `fmind/www` first).
+Stateless with no local cache, and no portfolio facts live in this repository (publish new data on `fmind/www` first).
 
 ## Principles
 
-### Single live origin
-
-- Fetch all endpoints live from `FMIND_PROFILE_URL` with no local cache.
-- Validate only rendered fields so new upstream fields pass through.
-- Verify newly consumed fields live (`mise run smoke`) before release.
-
-### Untrusted-origin boundary
-
-- Validate user inputs and remote responses strictly.
-- Enforce bounded HTTP exchanges and safe redirects (no scheme or HTTPS downgrades).
-- Guard terminal output against control sequences.
-- Keep test fixtures strictly synthetic.
-
-### Clean CLI and terminal UX
-
-- Surface failures as one-line `fmind: ...` stderr errors with no tracebacks.
-- Keep commands aligned with upstream sections with composable `--json`.
-- Keep output pipe- and copy-paste-safe (unwrapped URLs, quoted shell hints).
-
-### Stateless MCP bridge
-
-- Keep stdio stdout protocol-only.
-- Forward remote tools, resources, and prompts dynamically for a POST-only upstream without caching or cookies.
-- Respect environment proxies and propagate cancellation.
+- Fetch all endpoints live from `FMIND_PROFILE_URL` with no local cache, validating only rendered fields so new upstream fields pass through.
+- Validate inputs and remote responses strictly, enforcing bounded exchanges, safe redirects (no scheme or HTTPS downgrades), and terminal control-sequence guards.
+- Surface failures as one-line `fmind: ...` stderr errors with no tracebacks, keeping stdout pipe-safe and `--json` composable.
+- Keep MCP stdio stdout protocol-only, forwarding tools, resources, and prompts dynamically for a POST-only upstream without caching or cookies while respecting proxies and cancellation.
+- Keep test fixtures synthetic, edit tests or [claims/CONTEXT.md](claims/CONTEXT.md) rather than generated files under `claims/`, and verify newly consumed fields live before release.
 
 ## Commands
 
-- **Install**: `mise run install`
-- **Unified test suite + claims check**: `mise run test`
-- **Focused test**: `TZ=UTC uv run --locked --all-extras pytest -q tests/<file>.py`
-- **Preview claims to stdout**: `TZ=UTC uv run --locked --all-extras pytest tests/claims/<file>.py --claims-preview`
-- **Regenerate claims**: `mise run claims`
-- **Format**: `mise run format`
-- **Full gate**: `mise run all` (static checks, tests with claims check, build; CI sets `UV_NO_EDITABLE=1` to test the installed wheel; list all via `mise tasks`).
-- **Live smoke**: `mise run smoke` (`tests/smoke.py`, manual pre-release check).
-- **Release**: Follow [release](.agents/skills/release/SKILL.md).
+- Install: `mise run install`
+- Format: `mise run format`
+- Test and claims check: `mise run test`
+- Focused test: `TZ=UTC go test -race -count=1 -run TestName ./...`
+- Regenerate claims: `mise run claims`
+- Full gate: `mise run all`
+- Vulnerability scan: `mise run vuln`
+- Live smoke: `mise run smoke`
+- Release: follow [release](.agents/skills/release/SKILL.md).
 
 ## Layout
 
-- **`src/fmind/`**: CLI, HTTP/validation, Rich rendering, and optional MCP stdio bridge.
-- **`tests/` & `tests/claims/`**: Offline unit tests, live smoke (`tests/smoke.py`), and black-box `@claim` specs rendered into `claims/`.
-- **`.agents/skills/`**: Repo release workflow (`release`).
-- **Docs and defaults**: [README.md](README.md) and [claims/README.md](claims/README.md); community and security defaults inherit from `fmind/.github`.
+- Go packages: thin CLI entrypoint under `cmd/fmind/` and cohesive `internal/` packages (including the build-tagged live smoke test).
+- Specs: `claim_*_test.go` acceptance tests and committed living specs under `claims/`.
+- Skills and docs: `.agents/skills/` for repo workflows, [README.md](README.md) for usage, and `fmind/.github` for community and security defaults.
