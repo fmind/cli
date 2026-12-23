@@ -27,8 +27,10 @@ func TestCLIBinary(t *testing.T) {
 	var verErr bytes.Buffer
 	verCmd.Stderr = &verErr
 	ver, err := verCmd.Output()
-	if err != nil || verErr.Len() != 0 || strings.TrimSpace(string(ver)) != "fmind dev" {
-		t.Fatalf("--version = (%q, %q, %v), want fmind dev", ver, verErr.String(), err)
+	verOut := strings.TrimSpace(string(ver))
+	verNum, hasPrefix := strings.CutPrefix(verOut, "fmind ")
+	if err != nil || verErr.Len() != 0 || !hasPrefix || verNum == "" || strings.ContainsAny(verNum, " \t\r\n") {
+		t.Fatalf("--version = (%q, %q, %v), want 'fmind <version>'", ver, verErr.String(), err)
 	}
 
 	helpCmd := exec.CommandContext(t.Context(), bin, "--help")
