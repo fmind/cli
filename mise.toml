@@ -94,11 +94,18 @@ run = "go test -tags=smoke -count=1 -v ./internal/smoke"
 [tasks.test]
 description = "Run offline tests, verify claims/ drift, and enforce merged coverage floors"
 env.TZ = "UTC"
-run = "go run ./internal/covergate"
+run = "go tool go-claims cover -exclude /internal/smoke -blackbox-env FMIND_TEST_GOCOVERDIR -check-claims -gotestsum"
 
 [tasks.upgrade]
-description = "Upgrade Go dependencies within compatible majors and tidy go.mod"
-run = ["go get -u ./...", "go mod tidy"]
+description = "Upgrade Go deps, Go tools, mise pins, GitHub Actions SHAs, and dprint plugins"
+run = [
+  "go get -u ./...",
+  "go get -u tool",
+  "go mod tidy",
+  "dot tool mise upgrade",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]
 
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"

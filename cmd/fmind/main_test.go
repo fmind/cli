@@ -51,7 +51,7 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 		}
 	}
 	if covDir := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")); covDir != "" {
-		runDir, err := os.MkdirTemp(covDir, "main-*") //nolint:usetesting // must persist inside FMIND_TEST_GOCOVERDIR until covergate merges it
+		runDir, err := os.MkdirTemp(covDir, "main-*") //nolint:usetesting // must persist inside FMIND_TEST_GOCOVERDIR until go-claims cover merges it
 		if err != nil {
 			t.Fatalf("create GOCOVERDIR subdir: %v", err)
 		}

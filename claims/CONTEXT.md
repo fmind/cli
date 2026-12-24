@@ -18,7 +18,7 @@ Agreed defaults, non-goals, and operational budgets for `fmind` that sit alongsi
 | JSON output contract   | Top-level objects, `total`/`truncated`, stderr JSON error envelope | Claims (`CLI-JSON`, `CONTENT-LIMITS`, `SAFE-BOUNDS`), `internal/cli/cli_test.go` |
 | Color and TTY control  | `--color=auto\|always\|never`, `--no-color`, `NO_COLOR`, `CLICOLOR=0` | Claim (`CLI-COLOR`), unit (`internal/render/render_test.go`)                  |
 | Exit codes             | `0` ok, `1` error, `2` usage, `130` interrupt, `143` term          | Claims (`CLI-*`, `SAFE-*`), `cmd/fmind/main_test.go`, `internal/cli/cli_test.go` |
-| Merged coverage floors | `>= 80%` total, `>= 70%` per production package (`GOCOVERDIR`)     | `internal/covergate` (`mise run test`)                                        |
+| Merged coverage floors | `>= 80%` total, `>= 70%` per production package (`GOCOVERDIR`)     | `go tool go-claims cover` (`mise run test`)                                        |
 | Go runtime floor       | `>= 1.27` (static `CGO_ENABLED=0` binary)                          | Module metadata (`go.mod`, `.goreleaser.yaml`)                                |
 
 ## Scope & Non-Goals
