@@ -27,7 +27,7 @@ Passing --no-color or setting NO_COLOR disables all terminal escape sequences ev
 Steps:
 
 - [x] Confirm FORCE_COLOR=1 emits ANSI escapes without suppression
-- [x] Confirm --no-color and NO_COLOR=1 strip all escapes while preserving content
+- [x] Confirm --no-color, --color=never, and NO_COLOR=1 strip all escapes while preserving content
 
 Records:
 
@@ -47,7 +47,7 @@ Running fmind without a subcommand renders the whoami card with the featured rol
 
 Steps:
 
-- [x] Run bare fmind --no-color and check identity, featured role, and help hint
+- [x] Run bare fmind --color=never and check identity, featured role, and help hint
 - [x] Run bare fmind --json and confirm single-line JSON with no help hint
 
 Records:
@@ -69,7 +69,7 @@ Status: [implemented]
 Steps:
 
 - [x] Emit compact single-line JSON before the subcommand under FORCE_COLOR=1 with pass-through fields
-- [x] Emit compact single-line JSON after read --raw under --color
+- [x] Emit compact single-line JSON after read --raw under --color=always
 
 Records:
 

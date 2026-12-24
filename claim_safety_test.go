@@ -32,6 +32,8 @@ func TestClaimSafeUsage(t *testing.T) {
 			{"articles --limit 201", []string{"articles", "--limit", "201"}, "--limit"},
 			{"read <empty>", []string{"read", ""}, "slug must not be empty"},
 			{"unknown-command", []string{"unknown-command"}, "unknown command"},
+			{"invalid --color", []string{"--color=bogus", "whoami"}, "invalid --color"},
+			{"invalid --timeout", []string{"--timeout=0s", "whoami"}, "--timeout"},
 		}
 		for _, tc := range cases {
 			c.Case(claims.Case{Name: tc.name, Params: claims.Params{"invocation": tc.name}}, func(sub *claims.C) {
@@ -145,9 +147,9 @@ func TestClaimSafeBounds(t *testing.T) {
 			unlock()
 		})
 
-		c.Step("Accept JSON at the maximum nesting depth and reject one level deeper", func() {
-			var okNested any = []any{}
-			for range maxDepth - 2 {
+		c.Step("Accept JSON at the maximum nesting depth and reject one level deeper with a JSON error envelope", func() {
+			var okNested any = []any{1}
+			for range maxDepth - 3 {
 				okNested = []any{okNested}
 			}
 			unlock := site.lock()
@@ -166,8 +168,15 @@ func TestClaimSafeBounds(t *testing.T) {
 			unlock()
 
 			tooDeep := runCLI(c, site.profileURL(), nil, "--json", "whoami")
-			if tooDeep.code != 1 || tooDeep.stdout != "" || !strings.HasPrefix(tooDeep.stderr, "fmind: ") || !strings.Contains(tooDeep.stderr, fmt.Sprintf("nested over %d levels", maxDepth)) || len(strings.Split(strings.TrimSuffix(tooDeep.stderr, "\n"), "\n")) != 1 {
-				c.Fatalf("depth 33 got %+v", tooDeep)
+			var env struct {
+				ErrorCode string `json:"error_code"`
+				Message   string `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(tooDeep.stderr), &env); err != nil {
+				c.Fatalf("depth 33 stderr not JSON envelope: %v (%+v)", err, tooDeep)
+			}
+			if tooDeep.code != 1 || tooDeep.stdout != "" || env.ErrorCode != "runtime_error" || !strings.Contains(env.Message, fmt.Sprintf("nested over %d levels", maxDepth)) || len(strings.Split(strings.TrimSuffix(tooDeep.stderr, "\n"), "\n")) != 1 {
+				c.Fatalf("depth 33 got %+v (env=%+v)", tooDeep, env)
 			}
 		})
 
@@ -214,15 +223,16 @@ func TestClaimSafeRedirect(t *testing.T) {
 			}
 		})
 
-		c.Step("Reject ftp://, file://, and live-loopback credentialed redirects without leaking userinfo", func() {
+		c.Step("Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo", func() {
 			unlock := site.lock()
 			site.redirects["/bad-ftp"] = "ftp://127.0.0.1/api/profile"
 			site.redirects["/bad-file"] = "file:///etc/passwd"
+			site.redirects["/bad-origin"] = "https://other.example/api/profile"
 			credPrefix := "http://user:synth-pass@" // betterleaks:allow (synthetic credential)
 			site.redirects["/bad-cred"] = strings.Replace(site.baseURL, "http://", credPrefix, 1) + "/api/profile"
 			unlock()
 
-			for _, path := range []string{"/bad-ftp", "/bad-file", "/bad-cred"} {
+			for _, path := range []string{"/bad-ftp", "/bad-file", "/bad-origin", "/bad-cred"} {
 				res := runCLI(c, site.baseURL+path, nil, "--no-color", "whoami")
 				if res.code != 1 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "unsafe URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
 					c.Fatalf("%s got %+v", path, res)

@@ -46,18 +46,21 @@ func parseJSONDoc(payload []byte, name string) (map[string]any, error) {
 }
 
 func decodeJSONValue(dec *jsontext.Decoder, depth int, name string) (any, error) {
-	if depth > MaxDepth {
-		return nil, &Error{Msg: fmt.Sprintf("the %s endpoint returned a %s nested over %d levels", name, documents[name], MaxDepth)}
-	}
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, &Error{Msg: fmt.Sprintf("the %s endpoint did not return JSON", name)}
 	}
 	switch tok.Kind() {
 	case '{':
-		return decodeJSONObject(dec, depth, name)
+		if depth+1 > MaxDepth {
+			return nil, &Error{Msg: fmt.Sprintf("the %s endpoint returned a %s nested over %d levels", name, documents[name], MaxDepth)}
+		}
+		return decodeJSONObject(dec, depth+1, name)
 	case '[':
-		return decodeJSONArray(dec, depth, name)
+		if depth+1 > MaxDepth {
+			return nil, &Error{Msg: fmt.Sprintf("the %s endpoint returned a %s nested over %d levels", name, documents[name], MaxDepth)}
+		}
+		return decodeJSONArray(dec, depth+1, name)
 	case '"':
 		return tok.String(), nil
 	case 't':
@@ -65,7 +68,7 @@ func decodeJSONValue(dec *jsontext.Decoder, depth int, name string) (any, error)
 	case 'f':
 		return false, nil
 	case 'n':
-		return nil, nil
+		return nil, nil //nolint:nilnil // JSON null decodes to a nil value without error
 	case '0':
 		raw := tok.String()
 		f, parseErr := strconv.ParseFloat(raw, 64)
@@ -81,15 +84,12 @@ func decodeJSONValue(dec *jsontext.Decoder, depth int, name string) (any, error)
 func decodeJSONObject(dec *jsontext.Decoder, depth int, name string) (map[string]any, error) {
 	obj := make(map[string]any)
 	for dec.PeekKind() != '}' {
-		if depth+1 > MaxDepth {
-			return nil, &Error{Msg: fmt.Sprintf("the %s endpoint returned a %s nested over %d levels", name, documents[name], MaxDepth)}
-		}
 		keyTok, err := dec.ReadToken()
 		if err != nil || keyTok.Kind() != '"' {
 			return nil, &Error{Msg: fmt.Sprintf("the %s endpoint did not return JSON", name)}
 		}
 		key := keyTok.String()
-		val, err := decodeJSONValue(dec, depth+1, name)
+		val, err := decodeJSONValue(dec, depth, name)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +104,7 @@ func decodeJSONObject(dec *jsontext.Decoder, depth int, name string) (map[string
 func decodeJSONArray(dec *jsontext.Decoder, depth int, name string) ([]any, error) {
 	arr := make([]any, 0)
 	for dec.PeekKind() != ']' {
-		val, err := decodeJSONValue(dec, depth+1, name)
+		val, err := decodeJSONValue(dec, depth, name)
 		if err != nil {
 			return nil, err
 		}
@@ -199,12 +199,12 @@ func (r *objReader) intVal(key string) int {
 		r.fail(invalidErr(p))
 		return 0
 	}
-	n, err := strconv.ParseInt(s, 10, 64)
+	n, err := strconv.Atoi(s)
 	if err != nil {
 		r.fail(invalidErr(p))
 		return 0
 	}
-	return int(n)
+	return n
 }
 
 func (r *objReader) strings(key string) []string {
@@ -514,8 +514,8 @@ func ParseMarkdown(payload []byte) (string, error) {
 }
 
 // LoadProfile fetches and validates the live portfolio document.
-func LoadProfile(ctx context.Context, version string) (*Profile, error) {
-	data, err := Download(ctx, ProfileURL(), "application/json", version)
+func (c *Client) LoadProfile(ctx context.Context) (*Profile, error) {
+	data, err := c.Download(ctx, ProfileURL(), "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -523,12 +523,12 @@ func LoadProfile(ctx context.Context, version string) (*Profile, error) {
 }
 
 // LoadNews fetches and validates the live daily news archive.
-func LoadNews(ctx context.Context, version string) (*NewsArchive, error) {
+func (c *Client) LoadNews(ctx context.Context) (*NewsArchive, error) {
 	u, err := OriginURL(NewsPath)
 	if err != nil {
 		return nil, err
 	}
-	data, err := Download(ctx, u, "application/json", version)
+	data, err := c.Download(ctx, u, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -536,12 +536,12 @@ func LoadNews(ctx context.Context, version string) (*NewsArchive, error) {
 }
 
 // LoadArticle fetches and validates one published article's Markdown source.
-func LoadArticle(ctx context.Context, slug, version string) (string, error) {
+func (c *Client) LoadArticle(ctx context.Context, slug string) (string, error) {
 	u, err := ArticleURL(slug)
 	if err != nil {
 		return "", err
 	}
-	data, err := Download(ctx, u, "text/markdown", version)
+	data, err := c.Download(ctx, u, "text/markdown")
 	if err != nil {
 		return "", err
 	}

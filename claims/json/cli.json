@@ -23,7 +23,7 @@
             },
             {
               "status": "passed",
-              "title": "Confirm --no-color and NO_COLOR=1 strip all escapes while preserving content"
+              "title": "Confirm --no-color, --color=never, and NO_COLOR=1 strip all escapes while preserving content"
             }
           ]
         }
@@ -62,7 +62,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Run bare fmind --no-color and check identity, featured role, and help hint"
+              "title": "Run bare fmind --color=never and check identity, featured role, and help hint"
             },
             {
               "status": "passed",
@@ -113,7 +113,7 @@
             },
             {
               "status": "passed",
-              "title": "Emit compact single-line JSON after read --raw under --color"
+              "title": "Emit compact single-line JSON after read --raw under --color=always"
             }
           ]
         }

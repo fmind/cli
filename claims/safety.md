@@ -28,7 +28,7 @@ Responses exceeding the response byte ceiling or JSON nesting limit fail closed 
 Steps:
 
 - [x] Reject a response whose Content-Length exceeds the byte ceiling
-- [x] Accept JSON at the maximum nesting depth and reject one level deeper
+- [x] Accept JSON at the maximum nesting depth and reject one level deeper with a JSON error envelope
 
 Records:
 
@@ -86,7 +86,7 @@ Steps:
 
 - [x] Follow a safe same-origin redirect chain at the maximum hop limit
 - [x] Reject a redirect chain that exceeds the hop cap
-- [x] Reject ftp://, file://, and live-loopback credentialed redirects without leaking userinfo
+- [x] Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo
 
 Records:
 
@@ -131,6 +131,8 @@ Out-of-range --limit values, empty read slugs, and unknown subcommands exit with
 | ---------------------- | ------------- |
 | `articles --limit 0`   | [implemented] |
 | `articles --limit 201` | [implemented] |
+| `invalid --color`      | [implemented] |
+| `invalid --timeout`    | [implemented] |
 | `read <empty>`         | [implemented] |
 | `unknown-command`      | [implemented] |
 

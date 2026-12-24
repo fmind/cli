@@ -27,7 +27,7 @@
             },
             {
               "status": "passed",
-              "title": "Accept JSON at the maximum nesting depth and reject one level deeper"
+              "title": "Accept JSON at the maximum nesting depth and reject one level deeper with a JSON error envelope"
             }
           ]
         }
@@ -176,7 +176,7 @@
             },
             {
               "status": "passed",
-              "title": "Reject ftp://, file://, and live-loopback credentialed redirects without leaking userinfo"
+              "title": "Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo"
             }
           ]
         }
@@ -263,6 +263,24 @@
         {
           "params": {
             "invocation": "articles --limit 201"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "invalid --color"
+          },
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": []
+        },
+        {
+          "params": {
+            "invocation": "invalid --timeout"
           },
           "reason": null,
           "records": [],

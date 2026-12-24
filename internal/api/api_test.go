@@ -7,13 +7,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 func syntheticProfileMap() map[string]any {
@@ -86,6 +87,7 @@ func TestValidateHTTPURL(t *testing.T) {
 		"https://example.test/\r",
 		"http://127.0.0.1:0/api/profile",
 		"https://example.test:0/api/profile",
+		"http://[fe80::1%25eth0]/api/profile",
 	}
 	for _, raw := range invalid {
 		_, err := api.ValidateHTTPURL(raw)
@@ -178,22 +180,28 @@ func TestParseProfileValidationAndSafety(t *testing.T) {
 		}
 	}
 
-	// Nesting depth boundary: 32 accepted, 33 rejected.
-	buildNested := func(extra int) []byte {
+	// Nesting depth boundary: 32 containers accepted (both empty and holding a scalar), 33 rejected.
+	buildNested := func(extra int, leaf any) []byte {
 		doc := syntheticProfileMap()
-		var nested any = []any{}
-		for range api.MaxDepth - 2 + extra {
+		nested := leaf
+		for range api.MaxDepth - 3 + extra {
 			nested = []any{nested}
 		}
 		meta, _ := doc["metadata"].(map[string]any)
 		meta["future"] = nested
 		return mustMarshal(t, doc)
 	}
-	if _, err := api.ParseProfile(buildNested(0)); err != nil {
-		t.Fatalf("depth 32 rejected: %v", err)
+	if _, err := api.ParseProfile(buildNested(0, []any{})); err != nil {
+		t.Fatalf("depth 32 empty rejected: %v", err)
 	}
-	if _, err := api.ParseProfile(buildNested(1)); err == nil || !strings.Contains(err.Error(), "nested over 32 levels") {
-		t.Fatalf("depth 33 got %v, want nested over 32 levels", err)
+	if _, err := api.ParseProfile(buildNested(0, []any{1})); err != nil {
+		t.Fatalf("depth 32 with scalar rejected: %v", err)
+	}
+	if _, err := api.ParseProfile(buildNested(1, []any{})); err == nil || !strings.Contains(err.Error(), "nested over 32 levels") {
+		t.Fatalf("depth 33 empty got %v, want nested over 32 levels", err)
+	}
+	if _, err := api.ParseProfile(buildNested(1, []any{1})); err == nil || !strings.Contains(err.Error(), "nested over 32 levels") {
+		t.Fatalf("depth 33 scalar got %v, want nested over 32 levels", err)
 	}
 
 	// Non-finite overflowing JSON numbers rejected; finite huge integer accepted.
@@ -314,23 +322,24 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	data, err := api.Download(t.Context(), srv.URL+"/hop0", "application/json", "5.0.0")
+	client := api.NewClient(api.Timeout, "6.0.0")
+	data, err := client.Download(t.Context(), srv.URL+"/hop0", "application/json")
 	if err != nil || string(data) != `{"ok":true}` {
 		t.Fatalf("3-hop redirect failed: (%q, %v)", data, err)
 	}
-	if _, err := api.Download(t.Context(), srv.URL+"/over0", "application/json", "5.0.0"); err == nil || !strings.Contains(err.Error(), "HTTP 302") {
+	if _, err := client.Download(t.Context(), srv.URL+"/over0", "application/json"); err == nil || !strings.Contains(err.Error(), "HTTP 302") {
 		t.Fatalf("4-hop redirect got %v", err)
 	}
 	for _, path := range []string{"/bad-ftp", "/bad-file", "/bad-cred"} {
-		_, err := api.Download(t.Context(), srv.URL+path, "application/json", "5.0.0")
+		_, err := client.Download(t.Context(), srv.URL+path, "application/json")
 		if err == nil || !strings.Contains(err.Error(), "unsafe URL") || strings.Contains(err.Error(), "synth-pass") {
 			t.Fatalf("%s got %v", path, err)
 		}
 	}
-	if _, err := api.Download(t.Context(), srv.URL+"/big", "application/json", "5.0.0"); err == nil || !strings.Contains(err.Error(), "more than") {
+	if _, err := client.Download(t.Context(), srv.URL+"/big", "application/json"); err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("oversized body got %v", err)
 	}
-	if _, err := api.Download(t.Context(), srv.URL+"/err500", "application/json", "5.0.0"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
+	if _, err := client.Download(t.Context(), srv.URL+"/err500", "application/json"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("500 got %v", err)
 	}
 
@@ -345,6 +354,23 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 	}
 	if err := api.CheckRedirect(httpNext, []*http.Request{httpsReq}); err == nil || !strings.Contains(err.Error(), "HTTPS to plain HTTP") {
 		t.Fatalf("HTTPS downgrade got %v", err)
+	}
+
+	// Cross-origin redirect and control characters in Location are rejected.
+	crossNext, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://evil.example/api/profile", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.CheckRedirect(crossNext, []*http.Request{httpsReq}); err == nil || !strings.Contains(err.Error(), "unsafe URL") {
+		t.Fatalf("cross-origin redirect got %v", err)
+	}
+	ctrlNext, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.test/b", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrlNext.Response = &http.Response{Header: http.Header{"Location": []string{"https://example.test/b\x1b]52;c;x"}}}
+	if err := api.CheckRedirect(ctrlNext, []*http.Request{httpsReq}); err == nil || !strings.Contains(err.Error(), "unsafe URL") {
+		t.Fatalf("control Location redirect got %v", err)
 	}
 
 	srcReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.test/a", nil)
@@ -367,12 +393,238 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 		}
 	}
 
-	// Canceled context surfaces timeout message cleanly.
+	// Canceled context surfaces typed timeout error cleanly.
 	cancelledCtx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
-	_, err = api.Download(cancelledCtx, srv.URL+"/ok", "application/json", "5.0.0")
-	_, ok := errors.AsType[*api.Error](err)
-	if !ok || !strings.Contains(err.Error(), "timed out") {
+	_, err = client.Download(cancelledCtx, srv.URL+"/ok", "application/json")
+	apiErr, ok := errors.AsType[*api.Error](err)
+	if !ok || apiErr.Code != "timeout" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("expired deadline got %v", err)
+	}
+
+	// Non-loopback client refuses dialing loopback IP literal directly.
+	strictClient := api.NewHTTPClient(api.Timeout, false)
+	strictReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/ok", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := strictClient.Do(strictReq); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("non-loopback HTTP client dialed loopback server")
+	} else if !strings.Contains(err.Error(), "non-public IP") {
+		t.Fatalf("strictClient err = %v, want non-public IP refusal", err)
+	}
+}
+
+func TestParseNewsLoadersAndRawSlice(t *testing.T) {
+	newsDoc := map[string]any{
+		"url":        "https://example.test/news/",
+		"future_key": "kept",
+		"editions": []any{
+			map[string]any{
+				"slug":  "2024-08-16",
+				"date":  "2024-08-16",
+				"title": "August 16, 2024",
+				"url":   "https://example.test/news/2024-08-16/",
+				"items": []any{
+					map[string]any{
+						"title":       "Agents",
+						"url":         "https://agents.example/a",
+						"domain":      "agents.example",
+						"description": "Release.",
+					},
+				},
+			},
+		},
+	}
+
+	archive, err := api.ParseNews(mustMarshal(t, newsDoc))
+	if err != nil || len(archive.Editions) != 1 || archive.Raw["future_key"] != "kept" {
+		t.Fatalf("ParseNews got (%+v, %v)", archive, err)
+	}
+	if _, err := api.ParseNews([]byte(`{"url":123,"editions":[]}`)); err == nil || !strings.Contains(err.Error(), "invalid news archive") {
+		t.Fatalf("invalid ParseNews got %v", err)
+	}
+	if _, err := api.ParseProfile([]byte(`{"metadata":{}}`)); err == nil || !strings.Contains(err.Error(), "invalid portfolio document") {
+		t.Fatalf("missing profile fields got %v", err)
+	}
+
+	// Reject float and out-of-range integer in reading_minutes.
+	for _, badNum := range []string{"3.5", "99999999999999999999"} {
+		doc := syntheticProfileMap()
+		arts, _ := doc["articles"].([]any)
+		a0, _ := arts[0].(map[string]any)
+		a0["reading_minutes"] = "NUM"
+		raw := bytes.ReplaceAll(mustMarshal(t, doc), []byte(`"NUM"`), []byte(badNum))
+		if _, err := api.ParseProfile(raw); err == nil || !strings.Contains(err.Error(), "reading_minutes") {
+			t.Errorf("ParseProfile reading_minutes=%s got %v", badNum, err)
+		}
+	}
+
+	parsed, err := api.ParseProfile(mustMarshal(t, syntheticProfileMap()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.RawSlice("missing", -1); len(got) != 0 {
+		t.Fatalf("RawSlice(missing) = %v, want empty", got)
+	}
+	if got := parsed.RawSlice("articles", 1); len(got) != 1 {
+		t.Fatalf("RawSlice(articles, 1) = %v", got)
+	}
+	if got := parsed.RawSlice("articles", 0); len(got) != 0 {
+		t.Fatalf("RawSlice(articles, 0) = %v", got)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/profile":
+			_, _ = w.Write(mustMarshal(t, syntheticProfileMap()))
+		case "/api/news":
+			_, _ = w.Write(mustMarshal(t, newsDoc))
+		case "/articles/newer.md":
+			_, _ = w.Write([]byte("# Newer\n\nBody.\n"))
+		case "/truncated":
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("short"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("FMIND_PROFILE_URL", srv.URL+"/api/profile")
+	client := api.NewClient(api.Timeout, "6.0.0")
+	if p, err := client.LoadProfile(t.Context()); err != nil || p.Metadata.Name != "Alex Example" {
+		t.Fatalf("LoadProfile got (%+v, %v)", p, err)
+	}
+	if n, err := client.LoadNews(t.Context()); err != nil || len(n.Editions) != 1 {
+		t.Fatalf("LoadNews got (%+v, %v)", n, err)
+	}
+	if md, err := client.LoadArticle(t.Context(), "newer"); err != nil || !strings.HasPrefix(md, "# Newer") {
+		t.Fatalf("LoadArticle got (%q, %v)", md, err)
+	}
+	if _, err := client.Download(t.Context(), srv.URL+"/truncated", "application/json"); err == nil {
+		t.Fatal("Download accepted truncated Content-Length response")
+	}
+}
+
+func TestProxyEdgeCasesAndControlEscaping(t *testing.T) {
+	if p, err := api.ProxyFromEnv(nil); p != nil || err != nil {
+		t.Fatalf("ProxyFromEnv(nil) = (%v, %v)", p, err)
+	}
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "https://proxy.example:8443")
+	t.Setenv("ALL_PROXY", "socks5://all.example:1080")
+	t.Setenv("NO_PROXY", "[::1]:8443,example.com:443,other.test:8080")
+
+	reqHTTPS, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://target.test/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := api.ProxyFromEnv(reqHTTPS); err != nil || p == nil || p.String() != "https://proxy.example:8443" {
+		t.Fatalf("HTTPS_PROXY got (%v, %v)", p, err)
+	}
+	reqBypassPort, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := api.ProxyFromEnv(reqBypassPort); err != nil || p != nil {
+		t.Fatalf("NO_PROXY port match got (%v, %v)", p, err)
+	}
+	reqIPv6, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://[::1]:8443/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := api.ProxyFromEnv(reqIPv6); err != nil || p != nil {
+		t.Fatalf("NO_PROXY IPv6 match got (%v, %v)", p, err)
+	}
+	reqOtherPort, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://other.test/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := api.ProxyFromEnv(reqOtherPort); err != nil || p == nil || p.String() != "socks5://all.example:1080" {
+		t.Fatalf("ALL_PROXY fallback got (%v, %v)", p, err)
+	}
+	t.Setenv("NO_PROXY", "*")
+	if p, err := api.ProxyFromEnv(reqHTTPS); err != nil || p != nil {
+		t.Fatalf("NO_PROXY=* got (%v, %v)", p, err)
+	}
+
+	esc := api.EscapeControlChars("a\r\nb\rc\xff\x1b\u202e")
+	if !strings.Contains(esc, "a\r\nb") || !strings.Contains(esc, `\r`) || !strings.Contains(esc, `\xff`) || !strings.Contains(esc, `\x1b`) || !strings.Contains(esc, `\u202e`) {
+		t.Fatalf("EscapeControlChars = %q", esc)
+	}
+	jsonEsc := string(api.EscapeJSONControls([]byte("a\r\nb\rc\x7f")))
+	if !strings.Contains(jsonEsc, "a\r\nb") || !strings.Contains(jsonEsc, `\u000d`) || !strings.Contains(jsonEsc, `\u007f`) {
+		t.Fatalf("EscapeJSONControls = %q", jsonEsc)
+	}
+}
+
+func TestSSRFIPClassification(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"localhost", "LOCALHOST", "127.0.0.1", "::1"} {
+		if !api.IsLoopbackHost(host) {
+			t.Errorf("IsLoopbackHost(%q) = false, want true", host)
+		}
+	}
+	for _, host := range []string{"www.fmind.dev", "169.254.169.254", "10.0.0.1"} {
+		if api.IsLoopbackHost(host) {
+			t.Errorf("IsLoopbackHost(%q) = true, want false", host)
+		}
+	}
+	blocked := []string{
+		"0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254",
+		"172.16.0.1", "192.168.1.1", "192.0.2.1", "198.18.0.1", "224.0.0.1",
+		"::", "::1", "::ffff:169.254.169.254", "::ffff:127.0.0.1",
+		"2001::1", "2002::1", "3fff::1", "5f00::1", "64:ff9b::1", "64:ff9b::1%eth0",
+		"fe80::1", "fc00::1", "fd00:ec2::254", "fec0::1",
+	}
+	for _, s := range blocked {
+		if !api.IsBlockedIP(netip.MustParseAddr(s)) {
+			t.Errorf("IsBlockedIP(%s) = false, want true", s)
+		}
+	}
+	for _, s := range []string{"93.184.216.34", "1.1.1.1", "2606:2800:220:1:248:1893:25c8:1946"} {
+		if api.IsBlockedIP(netip.MustParseAddr(s)) {
+			t.Errorf("IsBlockedIP(%s) = true, want false", s)
+		}
+	}
+}
+
+func TestInvalidSchemeProxyAndDNSTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	// Invalid-scheme proxy matching target host:port must not bypass IP pinning.
+	t.Setenv("HTTP_PROXY", "ftp://"+srv.Listener.Addr().String())
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("ALL_PROXY", "")
+	t.Setenv("NO_PROXY", "*")
+	strictClient := api.NewHTTPClient(api.Timeout, false)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/profile", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := strictClient.Do(req); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("invalid-scheme proxy bypassed IP pinning")
+	} else if !strings.Contains(err.Error(), "non-public IP") {
+		t.Fatalf("unexpected error for invalid-scheme proxy: %v", err)
+	}
+
+	// Expired context during hostname resolution preserves typed timeout error.
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("HTTP_PROXY", "")
+	expiredCtx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = api.NewClient(api.Timeout, "6.0.0").Download(expiredCtx, "https://example.invalid/api/profile", "application/json")
+	apiErr, ok := errors.AsType[*api.Error](err)
+	if !ok || apiErr.Code != "timeout" || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("DNS expired deadline got %v, want typed timeout", err)
 	}
 }

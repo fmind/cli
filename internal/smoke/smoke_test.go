@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 func buildSmokeBinary(t *testing.T) string {
@@ -57,19 +57,22 @@ func TestLiveSmoke(t *testing.T) {
 	}
 
 	latestRaw := run("articles", "--limit", "1", "--json")
-	var posts []struct {
-		Slug string `json:"slug"`
+	var latest struct {
+		Articles []struct {
+			Slug string `json:"slug"`
+		} `json:"articles"`
 	}
-	if err := json.Unmarshal([]byte(latestRaw), &posts); err != nil || len(posts) == 0 {
+	if err := json.Unmarshal([]byte(latestRaw), &latest); err != nil || len(latest.Articles) == 0 {
 		t.Fatalf("decode latest article: %v (%s)", err, latestRaw)
 	}
-	slug := posts[0].Slug
+	slug := latest.Articles[0].Slug
 
 	sections := []string{
 		"whoami", "about", "skills", "experiences", "certifications",
 		"community", "papers", "projects", "sites", "articles", "tags", "news", "hire",
 	}
-	variants := [][]string{{}, {"--json"}}
+	variants := make([][]string, 0, 2+2*len(sections)+5)
+	variants = append(variants, []string{}, []string{"--json"})
 	for _, s := range sections {
 		variants = append(variants, []string{s}, []string{s, "--json"})
 	}
@@ -86,9 +89,9 @@ func TestLiveSmoke(t *testing.T) {
 		out := run(args...)
 		for _, a := range v {
 			if a == "--json" {
-				var probe any
+				var probe map[string]any
 				if err := json.Unmarshal([]byte(out), &probe); err != nil {
-					t.Fatalf("fmind %v invalid JSON: %v", args, err)
+					t.Fatalf("fmind %v invalid JSON object: %v", args, err)
 				}
 			}
 		}

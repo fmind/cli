@@ -26,8 +26,8 @@ func TestClaimCLIIdentity(t *testing.T) {
 		var expLen int
 		var lineCount int
 
-		c.Step("Run bare fmind --no-color and check identity, featured role, and help hint", func() {
-			bare := runCLI(c, site.profileURL(), nil, "--no-color")
+		c.Step("Run bare fmind --color=never and check identity, featured role, and help hint", func() {
+			bare := runCLI(c, site.profileURL(), nil, "--color=never")
 			if bare.code != 0 || bare.stderr != "" {
 				c.Fatalf("bare got code=%d stderr=%q", bare.code, bare.stderr)
 			}
@@ -183,8 +183,8 @@ func TestClaimCLIJSON(t *testing.T) {
 			}
 		})
 
-		c.Step("Emit compact single-line JSON after read --raw under --color", func() {
-			res := runCLI(c, site.profileURL(), nil, "--color", "read", "newer", "--raw", "--json")
+		c.Step("Emit compact single-line JSON after read --raw under --color=always", func() {
+			res := runCLI(c, site.profileURL(), nil, "--color=always", "read", "newer", "--raw", "--json")
 			if res.code != 0 || res.stderr != "" || strings.Contains(res.stdout, "\x1b") {
 				c.Fatalf("read --raw --json got %+v", res)
 			}
@@ -224,18 +224,22 @@ func TestClaimCLIColor(t *testing.T) {
 			}
 		})
 
-		c.Step("Confirm --no-color and NO_COLOR=1 strip all escapes while preserving content", func() {
+		c.Step("Confirm --no-color, --color=never, and NO_COLOR=1 strip all escapes while preserving content", func() {
 			flagOff := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "TERM": "xterm-256color"}, "--no-color", "whoami")
 			if flagOff.code != 0 || flagOff.stderr != "" || !strings.Contains(flagOff.stdout, "Alex Example") || strings.Contains(flagOff.stdout, "\x1b") {
 				c.Fatalf("--no-color got %+v", flagOff)
 			}
-			flagAfter := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "TERM": "xterm-256color"}, "whoami", "--no-color")
+			flagAfter := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "TERM": "xterm-256color"}, "whoami", "--color=never")
 			if flagAfter.code != 0 || flagAfter.stderr != "" || !strings.Contains(flagAfter.stdout, "Alex Example") || strings.Contains(flagAfter.stdout, "\x1b") {
-				c.Fatalf("whoami --no-color got %+v", flagAfter)
+				c.Fatalf("whoami --color=never got %+v", flagAfter)
 			}
 			envOff := runCLI(c, site.profileURL(), map[string]string{"FORCE_COLOR": "1", "NO_COLOR": "1", "TERM": "xterm-256color"}, "whoami")
 			if envOff.code != 0 || envOff.stderr != "" || !strings.Contains(envOff.stdout, "Alex Example") || strings.Contains(envOff.stdout, "\x1b") {
 				c.Fatalf("NO_COLOR=1 got %+v", envOff)
+			}
+			alwaysOn := runCLI(c, site.profileURL(), map[string]string{"NO_COLOR": "1"}, "--color=always", "whoami")
+			if alwaysOn.code != 0 || alwaysOn.stderr != "" || !strings.Contains(alwaysOn.stdout, "\x1b[") {
+				c.Fatalf("--color=always under NO_COLOR=1 got %+v", alwaysOn)
 			}
 		})
 

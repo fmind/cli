@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/fmind/cli/v5/internal/cli"
+	"github.com/fmind/cli/v6/internal/cli"
 )
 
 const fallbackVersion = "dev"
@@ -31,7 +31,6 @@ func signalContext() (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
 	go func() {
 		select {
 		case sig := <-sigCh:
@@ -42,19 +41,18 @@ func signalContext() (context.Context, func()) {
 			} else {
 				cancel(cli.ErrSIGINT)
 			}
-		case <-done:
+		case <-ctx.Done():
 		}
 	}()
 	return ctx, func() {
 		signal.Stop(sigCh)
-		close(done)
 		cancel(nil)
 	}
 }
 
 func main() {
-	// Convert broken stdout pipes to EPIPE errors so exits stay quiet.
-	signal.Ignore(syscall.SIGPIPE)
+	// Handle SIGPIPE in Go so broken stdout pipes return EPIPE without leaking SIG_IGN to children.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signalContext()
 	code := cli.Run(ctx, os.Args, os.Stdout, os.Stderr, effectiveVersion())
 	stop()

@@ -4,20 +4,23 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/term"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 const (
 	ansiReset     = "\x1b[0m"
 	ansiBold      = "\x1b[1m"
 	ansiDim       = "\x1b[2m"
+	ansiItalic    = "\x1b[3m"
 	ansiUnderline = "\x1b[4m"
+	ansiStrike    = "\x1b[9m"
 	ansiBlue      = "\x1b[34m"
 	ansiAccent    = "\x1b[1;34m"
 )
@@ -34,23 +37,23 @@ type Options struct {
 	Width int
 }
 
-// IsTTY reports whether w is backed by a character device terminal.
+// IsTTY reports whether w is backed by an interactive terminal device.
 func IsTTY(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
 	}
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(f.Fd()))
 }
 
-// ResolveColor applies explicit --color/--no-color override, NO_COLOR, FORCE_COLOR, TERM=dumb, and TTY detection.
-func ResolveColor(w io.Writer, override *bool) bool {
-	if override != nil {
-		return *override
+// ResolveColor applies --color=auto|always|never, --no-color, NO_COLOR, FORCE_COLOR, CLICOLOR_FORCE,
+// CLICOLOR=0, TERM=dumb, and TTY detection.
+func ResolveColor(w io.Writer, colorMode string, noColor bool) bool {
+	if noColor || colorMode == "never" {
+		return false
+	}
+	if colorMode == "always" {
+		return true
 	}
 	if os.Getenv("NO_COLOR") != "" {
 		return false
@@ -58,7 +61,10 @@ func ResolveColor(w io.Writer, override *bool) bool {
 	if fc := os.Getenv("FORCE_COLOR"); fc != "" && fc != "0" {
 		return true
 	}
-	if os.Getenv("TERM") == "dumb" {
+	if cf := os.Getenv("CLICOLOR_FORCE"); cf != "" && cf != "0" {
+		return true
+	}
+	if os.Getenv("CLICOLOR") == "0" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
 	return IsTTY(w)
@@ -160,7 +166,7 @@ func updateSGR(active []string, word string) []string {
 	for _, seq := range sgrSeqRe.FindAllString(word, -1) {
 		if seq == ansiReset {
 			active = nil
-		} else {
+		} else if !slices.Contains(active, seq) {
 			active = append(active, seq)
 		}
 	}
@@ -172,15 +178,17 @@ func wrapText(text string, width int) []string {
 		width = 80
 	}
 	var lines []string
+	var active []string
 	for para := range strings.SplitSeq(text, "\n") {
 		words := strings.Fields(para)
 		if len(words) == 0 {
 			lines = append(lines, "")
 			continue
 		}
-		cur := words[0]
-		curW := visibleWidth(cur)
-		active := updateSGR(nil, cur)
+		prefix := strings.Join(active, "")
+		cur := prefix + words[0]
+		curW := visibleWidth(words[0])
+		active = updateSGR(active, words[0])
 		for _, w := range words[1:] {
 			ww := visibleWidth(w)
 			if curW+1+ww > width {
@@ -188,7 +196,7 @@ func wrapText(text string, width int) []string {
 					cur += ansiReset
 				}
 				lines = append(lines, cur)
-				prefix := strings.Join(active, "")
+				prefix = strings.Join(active, "")
 				cur = prefix + w
 				curW = ww
 			} else {
@@ -196,6 +204,9 @@ func wrapText(text string, width int) []string {
 				curW += 1 + ww
 			}
 			active = updateSGR(active, w)
+		}
+		if len(active) > 0 {
+			cur += ansiReset
 		}
 		lines = append(lines, cur)
 	}

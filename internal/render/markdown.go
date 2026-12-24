@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -11,7 +12,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -33,6 +34,8 @@ func renderMarkdown(source string, opts Options) (string, error) {
 	if opts.Width <= 0 {
 		opts.Width = 80
 	}
+	// Normalize CRLF pairs without touching bare CR so HasControlChars still catches spoofed carriage returns.
+	source = strings.ReplaceAll(source, "\r\n", "\n")
 	srcBytes := []byte(source)
 	doc := mdParser.Parser().Parse(text.NewReader(srcBytes))
 	if err := checkASTControls(doc, srcBytes); err != nil {
@@ -42,28 +45,38 @@ func renderMarkdown(source string, opts Options) (string, error) {
 		src:     srcBytes,
 		colored: opts.Color,
 		width:   opts.Width,
+		budget:  api.MaxBytes,
 	}
 	r.renderBlocks(doc, "")
+	if r.overflow {
+		return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+	}
 	return strings.TrimRight(r.out.String(), "\n"), nil
 }
 
-// checkASTControls rejects HTML entities decoded into terminal or bidi control characters
-// in non-code nodes, while keeping code blocks and code spans literal.
+// checkASTControls rejects deeply nested Markdown ASTs and HTML entities decoded into terminal
+// or bidi control characters in non-code nodes, while keeping code blocks and code spans literal.
 func checkASTControls(doc ast.Node, src []byte) error {
-	errCtrl := &api.Error{Msg: "the website returned terminal control characters"}
-	return ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
+	return checkNodeControls(doc, src, 0)
+}
+
+func checkNodeControls(n ast.Node, src []byte, depth int) error {
+	if depth > api.MaxDepth {
+		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the article Markdown nested over %d levels", api.MaxDepth)}
+	}
+	switch n.(type) {
+	case *ast.FencedCodeBlock, *ast.CodeBlock, *ast.CodeSpan:
+		return nil
+	}
+	if nodeHasControls(n, src) {
+		return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	}
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if err := checkNodeControls(c, src, depth+1); err != nil {
+			return err
 		}
-		switch n.(type) {
-		case *ast.FencedCodeBlock, *ast.CodeBlock, *ast.CodeSpan:
-			return ast.WalkSkipChildren, nil
-		}
-		if nodeHasControls(n, src) {
-			return ast.WalkStop, errCtrl
-		}
-		return ast.WalkContinue, nil
-	})
+	}
+	return nil
 }
 
 func nodeHasControls(n ast.Node, src []byte) bool {
@@ -100,20 +113,61 @@ func segmentsHaveEntityControls(segs *text.Segments, src []byte) bool {
 }
 
 type mdRenderer struct {
-	src     []byte
-	colored bool
-	width   int
-	out     strings.Builder
+	src       []byte
+	colored   bool
+	width     int
+	budget    int
+	tempBytes int
+	styles    []string
+	out       strings.Builder
+	overflow  bool
+}
+
+func (r *mdRenderer) writeString(s string) {
+	if r.overflow {
+		return
+	}
+	if r.out.Len()+len(s) > r.budget {
+		r.overflow = true
+		return
+	}
+	r.out.WriteString(s)
+}
+
+func (r *mdRenderer) writeByte(c byte) {
+	if r.overflow {
+		return
+	}
+	if r.out.Len()+1 > r.budget {
+		r.overflow = true
+		return
+	}
+	r.out.WriteByte(c)
+}
+
+func (r *mdRenderer) writeBuf(b *strings.Builder, s string) {
+	if r.overflow || s == "" {
+		return
+	}
+	if r.out.Len()+r.tempBytes+len(s) > r.budget {
+		r.overflow = true
+		return
+	}
+	r.tempBytes += len(s)
+	b.WriteString(s)
 }
 
 func (r *mdRenderer) renderBlocks(parent ast.Node, prefix string) {
 	first := true
 	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+		if r.overflow {
+			return
+		}
 		if !first {
 			if prefix != "" {
-				r.out.WriteString(strings.TrimRight(prefix, " "))
+				r.writeString(strings.TrimRight(prefix, " "))
 			}
-			r.out.WriteByte('\n')
+			r.writeByte('\n')
 		}
 		first = false
 		r.renderBlock(child, prefix)
@@ -121,6 +175,9 @@ func (r *mdRenderer) renderBlocks(parent ast.Node, prefix string) {
 }
 
 func (r *mdRenderer) renderBlock(node ast.Node, prefix string) {
+	if r.overflow {
+		return
+	}
 	switch n := node.(type) {
 	case *ast.Heading:
 		txt := r.inlineText(n, false)
@@ -130,72 +187,109 @@ func (r *mdRenderer) renderBlock(node ast.Node, prefix string) {
 		} else {
 			line = bold(line, r.colored)
 		}
-		r.out.WriteString(prefix + line + "\n")
+		r.writeString(prefix + line + "\n")
 	case *ast.Paragraph, *ast.TextBlock:
 		txt := r.inlineText(n, true)
 		avail := max(20, r.width-len([]rune(prefix)))
 		for _, line := range wrapText(txt, avail) {
-			r.out.WriteString(prefix + line + "\n")
+			r.writeString(prefix + line + "\n")
 		}
 	case *ast.Blockquote:
 		r.renderBlocks(n, prefix+"│ ")
 	case *ast.List:
-		idx := n.Start
-		for item := n.FirstChild(); item != nil; item = item.NextSibling() {
-			marker := "• "
-			if n.IsOrdered() {
-				marker = fmt.Sprintf("%d. ", idx)
-				idx++
-			}
-			indent := prefix + strings.Repeat(" ", len([]rune(marker)))
-			sub := &mdRenderer{src: r.src, colored: r.colored, width: max(20, r.width-len([]rune(indent)))}
-			sub.renderBlocks(item, "")
-			lines := strings.Split(strings.TrimRight(sub.out.String(), "\n"), "\n")
-			for i, line := range lines {
-				if i == 0 {
-					r.out.WriteString(prefix + marker + line + "\n")
-				} else if line == "" {
-					r.out.WriteByte('\n')
-				} else {
-					r.out.WriteString(indent + line + "\n")
-				}
-			}
-		}
+		r.renderList(n, prefix)
 	case *ast.FencedCodeBlock:
 		r.renderCodeLines(n, prefix)
 	case *ast.CodeBlock:
 		r.renderCodeLines(n, prefix)
 	case *ast.ThematicBreak:
-		r.out.WriteString(prefix + strings.Repeat("─", min(40, max(10, r.width-len([]rune(prefix))))) + "\n")
+		r.writeString(prefix + strings.Repeat("─", min(40, max(10, r.width-len([]rune(prefix))))) + "\n")
 	case *east.Table:
 		r.renderTable(n, prefix)
 	case *ast.HTMLBlock:
 		for i := range n.Lines().Len() {
 			seg := n.Lines().At(i)
-			r.out.WriteString(prefix + string(seg.Value(r.src)))
+			r.writeString(prefix + string(seg.Value(r.src)))
 		}
 	default:
 		r.renderBlocks(node, prefix)
 	}
 }
 
-func (r *mdRenderer) renderCodeLines(node ast.Node, prefix string) {
-	lines := node.Lines()
-	for i := range lines.Len() {
-		seg := lines.At(i)
-		line := strings.TrimRight(string(seg.Value(r.src)), "\r\n")
-		if r.colored {
-			line = highlightCodeLine(line)
+func (r *mdRenderer) renderList(n *ast.List, prefix string) {
+	idx := n.Start
+	for item := n.FirstChild(); item != nil; item = item.NextSibling() {
+		if r.overflow {
+			return
 		}
-		r.out.WriteString(prefix + "  " + line + "\n")
+		marker := "• "
+		if n.IsOrdered() {
+			marker = fmt.Sprintf("%d. ", idx)
+			idx++
+		}
+		indent := prefix + strings.Repeat(" ", len([]rune(marker)))
+		sub := &mdRenderer{
+			src:     r.src,
+			colored: r.colored,
+			width:   max(20, r.width-len([]rune(indent))),
+			budget:  max(0, r.budget-r.out.Len()),
+		}
+		sub.renderBlocks(item, "")
+		if sub.overflow {
+			r.overflow = true
+			return
+		}
+		lines := strings.Split(strings.TrimRight(sub.out.String(), "\n"), "\n")
+		for i, line := range lines {
+			if r.overflow {
+				return
+			}
+			if i == 0 {
+				r.writeString(prefix + marker + line + "\n")
+			} else if line == "" {
+				if prefix != "" {
+					r.writeString(strings.TrimRight(prefix, " "))
+				}
+				r.writeByte('\n')
+			} else {
+				r.writeString(indent + line + "\n")
+			}
+		}
 	}
 }
 
-// highlightCodeLine applies standard ANSI blue (\x1b[34m) to language keywords,
+func (r *mdRenderer) renderCodeLines(node ast.Node, prefix string) {
+	lines := node.Lines()
+	for i := range lines.Len() {
+		if r.overflow {
+			return
+		}
+		seg := lines.At(i)
+		line := strings.TrimRight(string(seg.Value(r.src)), "\r\n")
+		if r.colored {
+			var ok bool
+			line, ok = highlightCodeLine(line, max(0, r.budget-r.out.Len()))
+			if !ok {
+				r.overflow = true
+				return
+			}
+		}
+		r.writeString(prefix + "  " + line + "\n")
+	}
+}
+
+// highlightCodeLine applies standard ANSI blue (\x1b[34m) to language keywords within limit bytes,
 // avoiding bright 256/truecolor slots so light and dark terminals stay readable.
-func highlightCodeLine(line string) string {
+func highlightCodeLine(line string, limit int) (string, bool) {
 	var b strings.Builder
-	b.Grow(len(line))
+	b.Grow(min(len(line), limit))
+	write := func(s string) bool {
+		if b.Len()+len(s) > limit {
+			return false
+		}
+		b.WriteString(s)
+		return true
+	}
 	for i := 0; i < len(line); {
 		if isIdentStart(line[i]) {
 			start := i
@@ -205,16 +299,21 @@ func highlightCodeLine(line string) string {
 			}
 			word := line[start:i]
 			if codeKeywords[word] {
-				b.WriteString(ansiBlue + word + ansiReset)
-			} else {
-				b.WriteString(word)
+				if !write(ansiBlue + word + ansiReset) {
+					return "", false
+				}
+			} else if !write(word) {
+				return "", false
 			}
 			continue
+		}
+		if b.Len()+1 > limit {
+			return "", false
 		}
 		b.WriteByte(line[i])
 		i++
 	}
-	return b.String()
+	return b.String(), true
 }
 
 func isIdentStart(b byte) bool {
@@ -227,66 +326,132 @@ func isIdentPart(b byte) bool {
 
 func (r *mdRenderer) renderTable(tbl *east.Table, prefix string) {
 	for row := tbl.FirstChild(); row != nil; row = row.NextSibling() {
+		if r.overflow {
+			return
+		}
 		var cells []string
 		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
+			if r.overflow {
+				return
+			}
 			cells = append(cells, r.inlineText(cell, false))
 		}
 		line := strings.Join(cells, " | ")
 		if _, isHeader := row.(*east.TableHeader); isHeader {
 			line = bold(line, r.colored)
 		}
-		r.out.WriteString(prefix + line + "\n")
+		r.writeString(prefix + line + "\n")
 	}
 }
 
 func (r *mdRenderer) inlineText(parent ast.Node, keepLinks bool) string {
 	var b strings.Builder
+	before := r.tempBytes
 	r.writeInlineChildren(&b, parent, keepLinks)
+	r.tempBytes = before
 	return b.String()
+}
+
+func (r *mdRenderer) writeStyled(b *strings.Builder, code string, fn func(*strings.Builder)) {
+	if r.overflow {
+		return
+	}
+	if !r.colored || slices.Contains(r.styles, code) {
+		fn(b)
+		return
+	}
+	var sub strings.Builder
+	before := r.tempBytes
+	r.styles = append(r.styles, code)
+	fn(&sub)
+	r.styles = r.styles[:len(r.styles)-1]
+	r.tempBytes = before
+	if r.overflow || sub.Len() == 0 {
+		return
+	}
+	r.writeBuf(b, code)
+	r.writeBuf(b, sub.String())
+	r.writeBuf(b, ansiReset)
+	for _, s := range r.styles {
+		r.writeBuf(b, s)
+	}
 }
 
 func (r *mdRenderer) writeInlineChildren(b *strings.Builder, parent ast.Node, keepLinks bool) {
 	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
-		switch n := child.(type) {
-		case *ast.Text:
-			b.WriteString(html.UnescapeString(string(n.Segment.Value(r.src))))
-			if n.HardLineBreak() {
-				b.WriteByte('\n')
-			} else if n.SoftLineBreak() {
-				b.WriteByte(' ')
-			}
-		case *ast.String:
-			b.WriteString(html.UnescapeString(string(n.Value)))
-		case *ast.CodeSpan:
-			b.WriteString(styled(r.codeSpanText(n), ansiBlue, r.colored))
-		case *ast.Emphasis:
-			inner := r.inlineText(n, keepLinks)
-			if n.Level == 2 {
-				b.WriteString(bold(inner, r.colored))
-			} else {
-				b.WriteString(inner)
-			}
-		case *ast.Link:
-			inner := r.inlineText(n, keepLinks)
-			b.WriteString(inner)
-			if keepLinks {
-				dest := string(n.Destination)
-				if dest != "" && dest != inner {
-					b.WriteString(" (" + dest + ")")
-				}
-			}
-		case *ast.AutoLink:
-			b.Write(n.URL(r.src))
-		case *ast.Image:
-			b.WriteString(r.inlineText(n, keepLinks))
-		case *ast.RawHTML:
-			for i := range n.Segments.Len() {
-				seg := n.Segments.At(i)
-				b.WriteString(html.UnescapeString(string(seg.Value(r.src))))
-			}
-		default:
-			r.writeInlineChildren(b, child, keepLinks)
+		if r.overflow {
+			return
 		}
+		r.writeInlineNode(b, child, keepLinks)
+	}
+}
+
+func (r *mdRenderer) writeInlineNode(b *strings.Builder, child ast.Node, keepLinks bool) {
+	if r.overflow {
+		return
+	}
+	switch n := child.(type) {
+	case *ast.Text:
+		r.writeBuf(b, html.UnescapeString(string(n.Segment.Value(r.src))))
+		if n.HardLineBreak() {
+			r.writeBuf(b, "\n")
+		} else if n.SoftLineBreak() {
+			r.writeBuf(b, " ")
+		}
+	case *ast.String:
+		r.writeBuf(b, html.UnescapeString(string(n.Value)))
+	case *ast.CodeSpan:
+		code := r.codeSpanText(n)
+		r.writeStyled(b, ansiBlue, func(dst *strings.Builder) {
+			r.writeBuf(dst, code)
+		})
+	case *ast.Emphasis:
+		code := ansiItalic
+		if n.Level >= 2 {
+			code = ansiBold
+		}
+		r.writeStyled(b, code, func(dst *strings.Builder) {
+			r.writeInlineChildren(dst, n, keepLinks)
+		})
+	case *east.TaskCheckBox:
+		if n.IsChecked {
+			r.writeBuf(b, "[x] ")
+		} else {
+			r.writeBuf(b, "[ ] ")
+		}
+	case *east.Strikethrough:
+		if r.colored {
+			r.writeStyled(b, ansiStrike, func(dst *strings.Builder) {
+				r.writeInlineChildren(dst, n, keepLinks)
+			})
+		} else {
+			r.writeBuf(b, "~~")
+			r.writeInlineChildren(b, n, keepLinks)
+			r.writeBuf(b, "~~")
+		}
+	case *ast.Link:
+		inner := r.inlineText(n, keepLinks)
+		r.writeBuf(b, inner)
+		if keepLinks {
+			dest := string(n.Destination)
+			if dest != "" && dest != inner {
+				r.writeBuf(b, " ("+dest+")")
+			}
+		}
+	case *ast.AutoLink:
+		r.writeBuf(b, string(n.URL(r.src)))
+	case *ast.Image:
+		r.writeBuf(b, r.inlineText(n, keepLinks))
+	case *ast.RawHTML:
+		for i := range n.Segments.Len() {
+			if r.overflow {
+				return
+			}
+			seg := n.Segments.At(i)
+			r.writeBuf(b, html.UnescapeString(string(seg.Value(r.src))))
+		}
+	default:
+		r.writeInlineChildren(b, child, keepLinks)
 	}
 }
 

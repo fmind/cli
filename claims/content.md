@@ -25,7 +25,7 @@ The articles, search, projects, and news commands return bounded default slices 
 
 Steps:
 
-- [x] Verify default JSON counts for articles, search, projects, and news
+- [x] Verify default JSON object counts and metadata for articles, search, projects, and news
 - [x] Verify explicit --limit minimum and maximum boundary values succeed
 
 Records:

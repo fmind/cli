@@ -69,37 +69,54 @@ func TestClaimContentLimits(t *testing.T) {
 		unlock()
 
 		var articlesDefault, searchDefault, projDefault, newsDefault, newsSearchDefault int
-		c.Step("Verify default JSON counts for articles, search, projects, and news", func() {
-			decodeSlice := func(args ...string) int {
+		c.Step("Verify default JSON object counts and metadata for articles, search, projects, and news", func() {
+			decodeFieldLen := func(field string, args ...string) (shown, total int, truncated bool) {
 				res := runCLI(c, site.profileURL(), nil, args...)
 				if res.code != 0 || res.stderr != "" {
 					c.Fatalf("%v got %+v", args, res)
 				}
-				var arr []any
-				if err := json.Unmarshal([]byte(res.stdout), &arr); err != nil {
-					c.Fatalf("%v invalid json: %v", args, err)
+				var obj map[string]any
+				if err := json.Unmarshal([]byte(res.stdout), &obj); err != nil {
+					c.Fatalf("%v invalid json object: %v", args, err)
 				}
-				return len(arr)
+				arr, _ := obj[field].([]any)
+				tot, _ := obj["total"].(float64)
+				trunc, _ := obj["truncated"].(bool)
+				return len(arr), int(tot), trunc
 			}
-			articlesDefault = decodeSlice("articles", "--json")
-			searchDefault = decodeSlice("search", "agent", "--json")
-			newsDefault = decodeSlice("news", "--json")
-			newsSearchDefault = decodeSlice("news", "agent", "--json")
-			if articlesDefault != 6 || searchDefault != 10 || newsDefault != 1 || newsSearchDefault != 10 {
-				c.Fatalf("defaults got articles=%d search=%d news=%d newsSearch=%d", articlesDefault, searchDefault, newsDefault, newsSearchDefault)
+			var total int
+			var trunc bool
+			articlesDefault, total, trunc = decodeFieldLen("articles", "articles", "--json")
+			if articlesDefault != 6 || total != 12 || !trunc {
+				c.Fatalf("articles defaults got shown=%d total=%d truncated=%v", articlesDefault, total, trunc)
+			}
+			searchDefault, total, trunc = decodeFieldLen("articles", "search", "agent", "--json")
+			if searchDefault != 10 || total != 12 || !trunc {
+				c.Fatalf("search defaults got shown=%d total=%d truncated=%v", searchDefault, total, trunc)
+			}
+			newsDefault, total, trunc = decodeFieldLen("editions", "news", "--json")
+			if newsDefault != 1 || total != 12 || !trunc {
+				c.Fatalf("news defaults got shown=%d total=%d truncated=%v", newsDefault, total, trunc)
+			}
+			newsSearchDefault, total, trunc = decodeFieldLen("editions", "news", "agent", "--json")
+			if newsSearchDefault != 10 || total != 12 || !trunc {
+				c.Fatalf("news search defaults got shown=%d total=%d truncated=%v", newsSearchDefault, total, trunc)
 			}
 
 			pRes := runCLI(c, site.profileURL(), nil, "projects", "--json")
 			if pRes.code != 0 || pRes.stderr != "" {
 				c.Fatalf("projects --json got %+v", pRes)
 			}
-			var proj map[string][]any
+			var proj map[string]any
 			if err := json.Unmarshal([]byte(pRes.stdout), &proj); err != nil {
 				c.Fatalf("projects json: %v", err)
 			}
-			projDefault = len(proj["open_source"])
-			if projDefault != 6 || len(proj["youtube_series"]) != 6 {
-				c.Fatalf("projects defaults got %d/%d", projDefault, len(proj["youtube_series"]))
+			oss, _ := proj["open_source"].([]any)
+			yt, _ := proj["youtube_series"].([]any)
+			projDefault = len(oss)
+			truncFlag, _ := proj["truncated"].(bool)
+			if projDefault != 6 || len(yt) != 6 || !truncFlag {
+				c.Fatalf("projects defaults got %+v", proj)
 			}
 		})
 
@@ -109,11 +126,15 @@ func TestClaimContentLimits(t *testing.T) {
 			if low.code != 0 || high.code != 0 {
 				c.Fatalf("bounds failed low=%+v high=%+v", low, high)
 			}
-			var lowArr, highArr []any
-			_ = json.Unmarshal([]byte(low.stdout), &lowArr)
-			_ = json.Unmarshal([]byte(high.stdout), &highArr)
-			if len(lowArr) != 1 || len(highArr) != 12 {
-				c.Fatalf("bounds lengths got %d and %d", len(lowArr), len(highArr))
+			var lowObj, highObj struct {
+				Articles  []any `json:"articles"`
+				Total     int   `json:"total"`
+				Truncated bool  `json:"truncated"`
+			}
+			_ = json.Unmarshal([]byte(low.stdout), &lowObj)
+			_ = json.Unmarshal([]byte(high.stdout), &highObj)
+			if len(lowObj.Articles) != 1 || !lowObj.Truncated || len(highObj.Articles) != 12 || highObj.Truncated {
+				c.Fatalf("bounds got low=%+v high=%+v", lowObj, highObj)
 			}
 		})
 

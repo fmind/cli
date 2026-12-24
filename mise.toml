@@ -53,7 +53,7 @@ output = "summary"
 run = [
   "golangci-lint config verify",
   "golangci-lint fmt --diff",
-  "golangci-lint run ./...",
+  "golangci-lint run --build-tags=smoke ./...",
   "go mod tidy -diff",
   "go mod verify",
   "goreleaser check",
@@ -92,9 +92,9 @@ description = "Exercise every command and live MCP bridge against www.fmind.dev"
 run = "go test -tags=smoke -count=1 -v ./internal/smoke"
 
 [tasks.test]
-description = "Run offline tests and verify claims/ drift in one pass"
+description = "Run offline tests, verify claims/ drift, and enforce merged coverage floors"
 env.TZ = "UTC"
-run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
+run = "go run ./internal/covergate"
 
 [tasks.upgrade]
 description = "Upgrade Go dependencies within compatible majors and tidy go.mod"

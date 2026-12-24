@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/fmind/cli/v5/internal/api"
-	"github.com/fmind/cli/v5/internal/content"
+	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v6/internal/content"
 )
 
 func TestLatestAndSearchArticles(t *testing.T) {
@@ -26,9 +26,13 @@ func TestLatestAndSearchArticles(t *testing.T) {
 		t.Fatal("limit 0 should return empty slice")
 	}
 
-	found := content.SearchArticles(articles, "older guide", "llm", 10)
-	if len(found) != 1 || found[0].Slug != "older" {
-		t.Fatalf("SearchArticles got %+v", found)
+	found, total := content.SearchArticles(articles, "older guide", "llm", 10)
+	if len(found) != 1 || total != 1 || found[0].Slug != "older" {
+		t.Fatalf("SearchArticles got (%+v, %d)", found, total)
+	}
+	trunc, truncTotal := content.SearchArticles(articles, "", "Agent", 1)
+	if len(trunc) != 1 || truncTotal != 2 {
+		t.Fatalf("SearchArticles truncated got (%d, %d), want (1, 2)", len(trunc), truncTotal)
 	}
 
 	if diff := cmp.Diff([]string{"older"}, content.ArticleCandidates(articles, "older")); diff != "" {
@@ -65,22 +69,22 @@ func TestSearchNews(t *testing.T) {
 		},
 	}
 
-	latest := content.SearchNews(editions, "", 1)
-	if len(latest) != 1 || latest[0].Slug != "2024-08-16" {
-		t.Fatalf("latest got %+v", latest)
+	latest, latestTotal := content.SearchNews(editions, "", 1)
+	if len(latest) != 1 || latestTotal != 2 || latest[0].Slug != "2024-08-16" {
+		t.Fatalf("latest got (%+v, %d)", latest, latestTotal)
 	}
-	filtered := content.SearchNews(editions, "supply chain", 10)
-	if len(filtered) != 1 || filtered[0].Slug != "2024-07-01" || len(filtered[0].Items) != 1 || filtered[0].Items[0].Title != "Security" {
-		t.Fatalf("filtered got %+v", filtered)
+	filtered, filtTotal := content.SearchNews(editions, "supply chain", 10)
+	if len(filtered) != 1 || filtTotal != 1 || filtered[0].Slug != "2024-07-01" || len(filtered[0].Items) != 1 || filtered[0].Items[0].Title != "Security" {
+		t.Fatalf("filtered got (%+v, %d)", filtered, filtTotal)
 	}
 	rawItems, _ := filtered[0].Raw["items"].([]any)
 	if len(rawItems) != 1 {
 		t.Fatalf("Raw[items] not filtered: %+v", rawItems)
 	}
-	if len(content.SearchNews(editions, "nonexistent", 10)) != 0 {
-		t.Fatal("expected empty result")
+	if empty, emptyTotal := content.SearchNews(editions, "nonexistent", 10); len(empty) != 0 || emptyTotal != 0 {
+		t.Fatalf("expected empty result, got (%d, %d)", len(empty), emptyTotal)
 	}
-	if len(content.SearchNews(editions, "", 0)) != 0 {
-		t.Fatal("expected empty result for limit 0")
+	if empty, emptyTotal := content.SearchNews(editions, "", 0); len(empty) != 0 || emptyTotal != 0 {
+		t.Fatalf("expected empty result for limit 0, got (%d, %d)", len(empty), emptyTotal)
 	}
 }

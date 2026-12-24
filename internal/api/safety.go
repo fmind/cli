@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -30,13 +31,73 @@ const (
 // SlugPattern restricts article slugs to the URL-safe shape published by the site.
 var SlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*\z`)
 
-// Error reports a user-safe operational or validation error suitable for one-line stderr output.
+var nonGlobalPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("3fff::/20"),
+	netip.MustParsePrefix("5f00::/16"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("fd00:ec2::254/128"),
+	netip.MustParsePrefix("fec0::/10"),
+}
+
+// Error reports a user-safe operational or validation error suitable for stderr or JSON error envelopes.
 type Error struct {
-	Msg string
+	Code string
+	Msg  string
+	Hint string
+	Err  error
 }
 
 func (e *Error) Error() string {
 	return e.Msg
+}
+
+func (e *Error) Unwrap() error {
+	return e.Err
+}
+
+// IsLoopbackHost reports whether host is localhost or a loopback IP literal.
+func IsLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
+// IsBlockedIP reports whether addr falls in any non-global, private, loopback, link-local,
+// metadata, NAT64, multicast, or unspecified IP range (RFC 6890).
+func IsBlockedIP(addr netip.Addr) bool {
+	if addr.Zone() != "" {
+		return true
+	}
+	a := addr.Unmap()
+	if !a.IsValid() || !a.IsGlobalUnicast() {
+		return true
+	}
+	if a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsMulticast() || a.IsUnspecified() || a.IsInterfaceLocalMulticast() {
+		return true
+	}
+	for _, p := range nonGlobalPrefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // UserAgent returns the HTTP User-Agent header identifying this CLI version.
@@ -169,6 +230,9 @@ func ValidateHTTPURL(raw string) (*url.URL, error) {
 		return nil, invalid
 	}
 	if u.Hostname() == "" || u.User != nil {
+		return nil, invalid
+	}
+	if strings.Contains(u.Host, "%") || strings.Contains(u.Hostname(), "%") {
 		return nil, invalid
 	}
 	if port := u.Port(); port != "" {

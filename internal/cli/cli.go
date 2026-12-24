@@ -6,9 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/urfave/cli/v3"
+
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 const (
@@ -33,6 +39,10 @@ type runEnv struct {
 	version string
 }
 
+type runFlags struct {
+	asJSON bool
+}
+
 func signalExitCode(ctx context.Context) (int, bool) {
 	if ctx.Err() == nil {
 		return 0, false
@@ -47,17 +57,47 @@ func signalExitCode(ctx context.Context) (int, bool) {
 	return 0, false
 }
 
-func colorOverrideFrom(c *cli.Command) *bool {
-	root := c.Root()
-	if !root.IsSet("color") {
-		return nil
+func effectiveColor(c *cli.Command) string {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet("color") {
+			return cmd.String("color")
+		}
 	}
-	v := root.Bool("color")
-	return &v
+	return c.Root().String("color")
 }
 
-func jsonEnabled(c *cli.Command) bool {
-	return c.Bool("json")
+func effectiveBool(c *cli.Command, name string) bool {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.Bool(name)
+		}
+	}
+	return c.Root().Bool(name)
+}
+
+func effectiveDuration(c *cli.Command, name string) time.Duration {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.Duration(name)
+		}
+	}
+	return c.Root().Duration(name)
+}
+
+func validateColorMode(v string) error {
+	switch v {
+	case "", "auto", "always", "never":
+		return nil
+	default:
+		return cli.Exit(fmt.Errorf("invalid --color value %q (expected auto, always, or never)", v), exitUsage)
+	}
+}
+
+func validateTimeout(d time.Duration) error {
+	if d <= 0 {
+		return cli.Exit(errors.New("--timeout must be greater than 0"), exitUsage)
+	}
+	return nil
 }
 
 func validateLimit(limit int) error {
@@ -74,13 +114,134 @@ func rejectExtraArgs(c *cli.Command) error {
 	return nil
 }
 
+func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON bool) {
+	valueFlags = make(map[string]bool)
+	for _, f := range cmd.Flags {
+		takesVal := false
+		if doc, ok := f.(cli.DocGenerationFlag); ok {
+			takesVal = doc.TakesValue()
+		}
+		for _, n := range f.Names() {
+			if n == "json" {
+				hasJSON = true
+			}
+			if !takesVal {
+				continue
+			}
+			if len(n) == 1 {
+				valueFlags["-"+n] = true
+			} else {
+				valueFlags["--"+n] = true
+			}
+		}
+	}
+	return valueFlags, hasJSON
+}
+
+func findSubcommand(cmd *cli.Command, name string) *cli.Command {
+	for _, sub := range cmd.Commands {
+		if sub.Name == name || slices.Contains(sub.Aliases, name) {
+			return sub
+		}
+	}
+	return nil
+}
+
+func parseBoolToken(v string) (val, ok bool) {
+	switch strings.ToLower(v) {
+	case "1", "true", "t":
+		return true, true
+	case "0", "false", "f":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func applyPrescanFlag(a string, seenJSON *bool) {
+	switch {
+	case a == "--json":
+		*seenJSON = true
+	case strings.HasPrefix(a, "--json="):
+		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
+			*seenJSON = b
+		}
+	}
+}
+
+func prescanFlags(root *cli.Command, args []string) runFlags {
+	cur := root
+	valueFlags, hasJSON := commandFlagSpecs(cur)
+	seenJSON := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if valueFlags[a] {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			if cur == root && a == "--version" {
+				return runFlags{asJSON: false}
+			}
+			applyPrescanFlag(a, &seenJSON)
+			continue
+		}
+		if cur == root && (a == "completion" || a == "help") {
+			return runFlags{asJSON: false}
+		}
+		if sub := findSubcommand(cur, a); sub != nil {
+			cur = sub
+			subVal, subJSON := commandFlagSpecs(cur)
+			maps.Copy(valueFlags, subVal)
+			hasJSON = hasJSON || subJSON
+		}
+	}
+	return runFlags{
+		asJSON: cur.Name != "mcp" && hasJSON && seenJSON,
+	}
+}
+
+func attachFlagCapture(cmd *cli.Command, capture func(*cli.Command)) {
+	prevBefore := cmd.Before
+	cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
+		capture(c)
+		if prevBefore != nil {
+			return prevBefore(ctx, c)
+		}
+		return ctx, nil
+	}
+	for _, sub := range cmd.Commands {
+		attachFlagCapture(sub, capture)
+	}
+}
+
+func errorCodeFor(err error, exitCode int) (code, hint string) {
+	if exitCode == exitUsage {
+		return "usage_error", "Run with --help for usage."
+	}
+	if apiErr, ok := errors.AsType[*api.Error](err); ok && apiErr.Code != "" {
+		return apiErr.Code, apiErr.Hint
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout", ""
+	}
+	return "runtime_error", ""
+}
+
 // Run executes fmind with the supplied argv, streams, and version string,
 // returning a POSIX exit code (0 ok, 1 error, 2 usage, 130 SIGINT, 143 SIGTERM).
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
 	var unknownCmd string
+	var flags runFlags
 	env := &runEnv{stdout: stdout, stderr: stderr, version: version}
 
-	root := newRootCommand(env, &unknownCmd)
+	root := newRootCommand(env, &unknownCmd, &flags)
+	if len(args) > 1 {
+		flags = prescanFlags(root, args[1:])
+	}
 	err := root.Run(ctx, args)
 	if code, ok := signalExitCode(ctx); ok {
 		return code
@@ -94,13 +255,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return exitOK
 	}
+	code := exitFail
 	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-		code := exitErr.ExitCode()
-		if err.Error() != "" {
-			writeErr(stderr, err.Error())
-		}
-		return code
+		code = exitErr.ExitCode()
 	}
-	writeErr(stderr, err.Error())
-	return exitFail
+	if msg := err.Error(); msg != "" {
+		if flags.asJSON {
+			errCode, hint := errorCodeFor(err, code)
+			_ = writeJSONError(stderr, errCode, msg, hint)
+		} else {
+			writeErr(stderr, msg)
+		}
+	}
+	return code
 }

@@ -22,7 +22,7 @@ func startMCPClient(c *claims.C, profileURL string) (*mcp.ClientSession, *bytes.
 	c.Helper()
 	bin := fmindBinary(c)
 	cmd := exec.CommandContext(context.Background(), bin, "mcp")
-	cmd.Env = baseCLIEnv(profileURL, nil)
+	cmd.Env = baseCLIEnv(c, profileURL, nil)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	client := mcp.NewClient(&mcp.Implementation{Name: "claims-host", Version: "1.0.0"}, nil)
@@ -32,6 +32,7 @@ func startMCPClient(c *claims.C, profileURL string) (*mcp.ClientSession, *bytes.
 	if err != nil {
 		c.Fatalf("connect fmind mcp: %v (stderr=%q)", err, stderr.String())
 	}
+	c.Cleanup(func() { _ = session.Close() })
 	return session, &stderr
 }
 
@@ -184,7 +185,7 @@ func TestClaimMCPNoJSON(t *testing.T) {
 		for _, inv := range []string{"--json mcp", "mcp --json"} {
 			c.Case(claims.Case{Name: inv, Params: claims.Params{"invocation": inv}}, func(sub *claims.C) {
 				res := runCLI(sub, closedProfileURL(sub), nil, strings.Fields(inv)...)
-				if res.code != 2 || res.stdout != "" || !strings.Contains(res.stderr, "--json") {
+				if res.code != 2 || res.stdout != "" || !strings.Contains(res.stderr, "json") {
 					sub.Fatalf("%s got %+v", inv, res)
 				}
 			})

@@ -4,18 +4,22 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
+func trimNewlines(s string) string {
+	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+}
+
 func entry(lines ...string) string {
-	return strings.Join(lines, "\n") + "\n\n"
+	return strings.ReplaceAll(strings.Join(lines, "\n"), "\r\n", "\n") + "\n\n"
 }
 
 func listing(blocks []string, empty string) string {
 	if len(blocks) == 0 {
 		return empty
 	}
-	return strings.TrimRight(strings.Join(blocks, ""), "\n")
+	return trimNewlines(strings.Join(blocks, ""))
 }
 
 func labelRow(label, value string, colored bool) string {
@@ -90,9 +94,6 @@ func Whoami(doc *api.Profile, opts Options) string {
 
 // About renders biography paragraphs through the safe Markdown renderer.
 func About(doc *api.Profile, opts Options) (string, error) {
-	if len(doc.Biography) == 0 {
-		return "no biography published", nil
-	}
 	blocks := make([]string, 0, len(doc.Biography))
 	for _, p := range doc.Biography {
 		rendered, err := renderMarkdown(p, opts)
@@ -171,7 +172,7 @@ func Certifications(doc *api.Profile, opts Options) string {
 			Link(spec.URL, opts.Color),
 		))
 	}
-	return strings.TrimRight(strings.Join(blocks, ""), "\n")
+	return trimNewlines(strings.Join(blocks, ""))
 }
 
 // Projects renders open-source repositories and video series.
@@ -220,7 +221,7 @@ func Articles(posts []api.Article, footer, footerURL string, opts Options) strin
 	if footer != "" {
 		return out + footerLine(footer, footerURL, opts.Color)
 	}
-	return strings.TrimRight(out, "\n")
+	return trimNewlines(out)
 }
 
 // Tags renders published article tags with single-pass case-insensitive counts.
@@ -269,7 +270,7 @@ func News(editions []api.NewsEdition, footer, footerURL string, opts Options) st
 	if footer != "" {
 		return out + footerLine(footer, footerURL, opts.Color)
 	}
-	return strings.TrimRight(out, "\n")
+	return trimNewlines(out)
 }
 
 // ArticleBody renders a published article's Markdown source.
@@ -309,7 +310,7 @@ func Papers(doc *api.Profile, opts Options) string {
 		}
 		parts = append(parts, entry(lines...))
 	}
-	return strings.TrimRight(strings.Join(parts, ""), "\n")
+	return trimNewlines(strings.Join(parts, ""))
 }
 
 // Sites renders interactive tools published alongside writing.

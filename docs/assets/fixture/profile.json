@@ -1,0 +1,119 @@
+{
+  "metadata": {
+    "name": "Alex Example",
+    "alternate_name": "Example",
+    "job_title": "Principal AI Architect",
+    "headline_primary": "AI Systems, Agents & Security Architecture",
+    "headline_secondary": "Speaker • Open-Source Maintainer",
+    "work_location": "Remote (EU)",
+    "email": "alex@example.test",
+    "site_url": "https://example.test",
+    "socials": [
+      {
+        "name": "GitHub",
+        "url": "https://github.com/example"
+      },
+      {
+        "name": "LinkedIn",
+        "url": "https://linkedin.example.test/in/alex"
+      }
+    ]
+  },
+  "biography": [
+    "Synthetic profile fixture used exclusively to record the offline terminal demo."
+  ],
+  "leadership": [],
+  "expertise": [
+    {
+      "title": "Agentic Systems",
+      "description": "Designing reliable tool-using agents and deterministic evaluation gates."
+    }
+  ],
+  "experience": [
+    {
+      "company": "Example Corp",
+      "title": "Principal AI Architect",
+      "description": "Leading production agent platforms, security boundaries, and CI automation.",
+      "tags": [
+        "AI/ML",
+        "Agents",
+        "Security"
+      ]
+    }
+  ],
+  "certifications": [],
+  "specializations": [],
+  "thesis": {
+    "title": "Synthetic Systems Research",
+    "institution_details": "Example University",
+    "description": "Placeholder thesis entry for demo rendering.",
+    "url": "https://example.test/thesis"
+  },
+  "papers": [],
+  "tags": [
+    {
+      "name": "Agent",
+      "description": "Agentic systems and protocols."
+    },
+    {
+      "name": "MLOps",
+      "description": "Pipelines, packaging, and reliability."
+    },
+    {
+      "name": "Coding",
+      "description": "Developer tooling and review loops."
+    }
+  ],
+  "articles": [
+    {
+      "date": "2026-09-20T00:00:00Z",
+      "title": "Deterministic Gates for Coding Agents",
+      "description": "Structuring repositories so humans and agents share one fast check command.",
+      "slug": "deterministic-gates",
+      "tags": [
+        "Agent",
+        "Coding"
+      ],
+      "reading_minutes": 8
+    },
+    {
+      "date": "2026-08-16T00:00:00Z",
+      "title": "Hardening MCP Bridges Over Stdio",
+      "description": "Bounded responses, redirect limits, and protocol-only stdout for local tools.",
+      "slug": "hardening-mcp-bridges",
+      "tags": [
+        "Agent",
+        "MLOps"
+      ],
+      "reading_minutes": 11
+    },
+    {
+      "date": "2026-08-01T00:00:00Z",
+      "title": "Reproducible Releases With Static Go Binaries",
+      "description": "Zero-CGO builds, signed checksums, and provenance attestations.",
+      "slug": "static-go-releases",
+      "tags": [
+        "Coding",
+        "MLOps"
+      ],
+      "reading_minutes": 6
+    }
+  ],
+  "site_pages": [],
+  "open_source": [],
+  "youtube_series": [],
+  "services": [
+    {
+      "title": "Architecture Advisory",
+      "description": "Synthetic advisory listing for demo playback.",
+      "badge": "Available Q1",
+      "cta_url": "mailto:alex@example.test"
+    },
+    {
+      "title": "Mentoring",
+      "description": "Synthetic mentoring listing for demo playback.",
+      "badge": "Open — 1 hour",
+      "cta_url": "https://cal.example.test/alex"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 func editionText(ed api.NewsEdition) string {
@@ -17,11 +17,12 @@ func itemText(item api.NewsItem) string {
 	return strings.ToLower(strings.Join([]string{item.Title, item.Domain, item.Description, item.URL}, " "))
 }
 
-// SearchNews returns newest-first editions containing only links matching every term in query.
+// SearchNews returns newest-first editions containing only links matching every term in query,
+// plus the total matching edition count before limit truncation.
 // When filtered, both typed Items and Raw["items"] reflect the matched slice.
-func SearchNews(editions []api.NewsEdition, query string, limit int) []api.NewsEdition {
+func SearchNews(editions []api.NewsEdition, query string, limit int) (shown []api.NewsEdition, total int) {
 	if limit <= 0 || len(editions) == 0 {
-		return []api.NewsEdition{}
+		return []api.NewsEdition{}, 0
 	}
 	sorted := slices.Clone(editions)
 	slices.SortStableFunc(sorted, func(a, b api.NewsEdition) int {
@@ -37,12 +38,12 @@ func SearchNews(editions []api.NewsEdition, query string, limit int) []api.NewsE
 		if !ok {
 			continue
 		}
-		found = append(found, matched)
-		if len(found) >= limit {
-			break
+		total++
+		if len(found) < limit {
+			found = append(found, matched)
 		}
 	}
-	return found
+	return found, total
 }
 
 func filterEditionItems(ed api.NewsEdition, terms []string) (api.NewsEdition, bool) {

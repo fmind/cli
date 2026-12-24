@@ -2,6 +2,9 @@
 # Docs: https://goreleaser.com/customization/
 version: 2
 project_name: fmind
+before:
+  hooks:
+    - sh -c 'set -e; rm -rf tmp/completions; mkdir -p tmp/completions; for sh in bash zsh fish; do go run ./cmd/fmind completion "$sh" > "tmp/completions/fmind.$sh"; done'
 builds:
   - main: ./cmd/fmind
     binary: fmind
@@ -47,6 +50,54 @@ archives:
           mtime: "{{ .CommitDate }}"
 checksum:
   name_template: checksums.txt
+nfpms:
+  - package_name: fmind
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - apk
+      - archlinux
+      - deb
+      - rpm
+    maintainer: "Médéric Hurier (Fmind) <github@fmind.dev>"
+    homepage: "https://www.fmind.dev/"
+    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    license: MIT
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: tmp/completions/fmind.bash
+        dst: /usr/share/bash-completion/completions/fmind
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/fmind.zsh
+        dst: /usr/share/zsh/vendor-completions/_fmind
+        packager: deb
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/fmind.zsh
+        dst: /usr/share/zsh/site-functions/_fmind
+        packager: rpm
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/fmind.zsh
+        dst: /usr/share/zsh/site-functions/_fmind
+        packager: apk
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/fmind.zsh
+        dst: /usr/share/zsh/site-functions/_fmind
+        packager: archlinux
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/fmind.fish
+        dst: /usr/share/fish/vendor_completions.d/fmind.fish
+        file_info:
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
 changelog:
   sort: asc
   filters:

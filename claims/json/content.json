@@ -39,7 +39,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Verify default JSON counts for articles, search, projects, and news"
+              "title": "Verify default JSON object counts and metadata for articles, search, projects, and news"
             },
             {
               "status": "passed",

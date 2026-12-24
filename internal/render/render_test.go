@@ -7,8 +7,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/fmind/cli/v5/internal/api"
-	"github.com/fmind/cli/v5/internal/render"
+	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v6/internal/render"
 )
 
 func sampleProfile() *api.Profile {
@@ -135,22 +135,49 @@ func TestFinalizeRejectsRawControls(t *testing.T) {
 func TestResolveColorPrecedence(t *testing.T) {
 	var buf bytes.Buffer
 	t.Setenv("FORCE_COLOR", "1")
+	t.Setenv("CLICOLOR_FORCE", "")
+	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
-	if !render.ResolveColor(&buf, nil) {
+	if !render.ResolveColor(&buf, "auto", false) {
 		t.Fatal("FORCE_COLOR=1 should enable color")
 	}
-	off := false
-	if render.ResolveColor(&buf, &off) {
+	if render.ResolveColor(&buf, "auto", true) {
 		t.Fatal("--no-color should override FORCE_COLOR")
 	}
+	if render.ResolveColor(&buf, "never", false) {
+		t.Fatal("--color=never should override FORCE_COLOR")
+	}
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("CLICOLOR_FORCE", "1")
+	if !render.ResolveColor(&buf, "auto", false) {
+		t.Fatal("CLICOLOR_FORCE=1 should enable color")
+	}
+	if render.ResolveColor(&buf, "auto", true) {
+		t.Fatal("--no-color should override CLICOLOR_FORCE")
+	}
+	t.Setenv("CLICOLOR_FORCE", "0")
+	if render.ResolveColor(&buf, "auto", false) {
+		t.Fatal("CLICOLOR_FORCE=0 should not enable color")
+	}
+	t.Setenv("CLICOLOR", "0")
+	if render.ResolveColor(&buf, "auto", false) {
+		t.Fatal("CLICOLOR=0 should disable color")
+	}
+	t.Setenv("CLICOLOR_FORCE", "1")
 	t.Setenv("NO_COLOR", "1")
-	if render.ResolveColor(&buf, nil) {
+	if render.ResolveColor(&buf, "auto", false) {
+		t.Fatal("NO_COLOR=1 should override CLICOLOR_FORCE")
+	}
+	t.Setenv("FORCE_COLOR", "1")
+	if render.ResolveColor(&buf, "auto", false) {
 		t.Fatal("NO_COLOR=1 should override FORCE_COLOR")
 	}
-	on := true
-	if !render.ResolveColor(&buf, &on) {
-		t.Fatal("--color should override NO_COLOR")
+	if !render.ResolveColor(&buf, "always", false) {
+		t.Fatal("--color=always should override NO_COLOR")
+	}
+	if render.ResolveColor(&buf, "always", true) {
+		t.Fatal("--no-color should beat --color=always")
 	}
 }
 
@@ -254,5 +281,262 @@ func TestMarkdownListWrapRespectsWidth(t *testing.T) {
 				t.Errorf("color=%v line %d width %d > 32: %q", colored, i, w, plain)
 			}
 		}
+	}
+}
+
+func TestMarkdownItalicNestedCodeAndBlockquoteList(t *testing.T) {
+	t.Parallel()
+
+	emOut, err := render.ArticleBody("Use *italic* words.\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody italic error: %v", err)
+	}
+	if !strings.Contains(emOut, "\x1b[3mitalic\x1b[0m") {
+		t.Fatalf("expected ANSI italic in %q", emOut)
+	}
+	if _, err := render.Finalize(emOut); err != nil {
+		t.Fatalf("Finalize italic: %v", err)
+	}
+
+	nestedOut, err := render.ArticleBody("**bold `code` after**\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody nested bold+code error: %v", err)
+	}
+	wantNested := "\x1b[1mbold \x1b[34mcode\x1b[0m\x1b[1m after\x1b[0m"
+	if nestedOut != wantNested {
+		t.Fatalf("nested bold+code = %q, want %q", nestedOut, wantNested)
+	}
+	if _, err := render.Finalize(nestedOut); err != nil {
+		t.Fatalf("Finalize nested bold+code: %v", err)
+	}
+
+	bqList := "> - First paragraph.\n>\n>   Second paragraph.\n"
+	bqOut, err := render.ArticleBody(bqList, render.Options{Color: false, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody blockquote list error: %v", err)
+	}
+	wantBQ := "│ • First paragraph.\n│\n│   Second paragraph."
+	if bqOut != wantBQ {
+		t.Fatalf("blockquote list = %q, want %q", bqOut, wantBQ)
+	}
+}
+
+func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
+	t.Parallel()
+	doc := sampleProfile()
+	doc.Thesis.Links = []api.ThesisLink{{Label: "Slides", URL: "https://example.test/slides"}}
+	doc.OpenSource = []api.OpenSourceProject{
+		{Title: "Tool", Description: "desc", Href: "https://example.test/tool", Repo: "https://github.com/example/tool"},
+	}
+	doc.YoutubeSeries = []api.YoutubeSeries{{Title: "Series", Description: "videos", URL: "https://example.test/yt"}}
+	doc.SitePages = []api.SitePage{{Title: "Calc", Description: "calc", Audience: "architects", URL: "https://example.test/calc"}}
+
+	opts := render.Options{Color: true, Width: 80}
+	if out := render.Skills(doc, opts); !strings.Contains(out, "Automation") {
+		t.Fatalf("Skills = %q", out)
+	}
+	if out := render.Experiences(doc, opts); !strings.Contains(out, "CURRENT COMPANY") || !strings.Contains(out, "AI/ML") {
+		t.Fatalf("Experiences = %q", out)
+	}
+	if out := render.Community(doc, opts); !strings.Contains(out, "Example Foundation") {
+		t.Fatalf("Community = %q", out)
+	}
+	if out := render.Projects(api.ProjectsPayload{OpenSource: doc.OpenSource, YoutubeSeries: doc.YoutubeSeries}, opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") {
+		t.Fatalf("Projects = %q", out)
+	}
+	if out := render.Tags(doc, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
+		t.Fatalf("Tags = %q", out)
+	}
+	if out := render.Papers(doc, opts); !strings.Contains(out, "PUBLICATIONS") || !strings.Contains(out, "Slides") || !strings.Contains(out, "https://example.test/code") {
+		t.Fatalf("Papers = %q", out)
+	}
+	if out := render.Sites(doc, opts); !strings.Contains(out, "for architects") {
+		t.Fatalf("Sites = %q", out)
+	}
+	if out := render.Hire(doc, opts); !strings.Contains(out, "Mentoring") || !strings.Contains(out, "https://cal.example/x") {
+		t.Fatalf("Hire = %q", out)
+	}
+	if out := render.Articles(doc.Articles, "1 published", "https://example.test/articles/", opts); !strings.Contains(out, "1 published") || !strings.Contains(out, "https://example.test/articles/") {
+		t.Fatalf("Articles with footer = %q", out)
+	}
+	if out := render.Articles(nil, "", "", opts); out != "no article matches" {
+		t.Fatalf("empty Articles = %q", out)
+	}
+	editions := []api.NewsEdition{
+		{
+			Title: "August 16, 2024",
+			URL:   "https://example.test/news/2024-08-16/",
+			Items: []api.NewsItem{{Title: "Agents", Description: "Release.", URL: "https://agents.example/a"}},
+		},
+	}
+	if out := render.News(editions, "1 shown", "https://example.test/news/", opts); !strings.Contains(out, "August 16, 2024") || !strings.Contains(out, "1 shown") {
+		t.Fatalf("News = %q", out)
+	}
+	if out := render.News(editions, "", "", render.Options{}); strings.HasSuffix(out, "\n") {
+		t.Fatalf("News without footer should trim trailing newline: %q", out)
+	}
+	if out := render.News(nil, "", "", opts); out != "no news edition matches" {
+		t.Fatalf("empty News = %q", out)
+	}
+
+	empty := &api.Profile{}
+	if out := render.Skills(empty, opts); out != "no expertise published" {
+		t.Fatalf("empty Skills = %q", out)
+	}
+	if out := render.Projects(api.ProjectsPayload{}, opts); out != "no project published" {
+		t.Fatalf("empty Projects = %q", out)
+	}
+	if got := render.Dim("hint", true); got != "\x1b[2mhint\x1b[0m" {
+		t.Fatalf("Dim(true) = %q", got)
+	}
+	if got := render.Dim("hint", false); got != "hint" {
+		t.Fatalf("Dim(false) = %q", got)
+	}
+	if got := render.ShellArg("", false); got != "''" {
+		t.Fatalf("ShellArg empty = %q", got)
+	}
+	if got := render.ShellArg("it's", false); got != `'it'"'"'s'` {
+		t.Fatalf("ShellArg single quote = %q", got)
+	}
+}
+
+func TestMarkdownBlocksTablesAndEntityChecks(t *testing.T) {
+	t.Parallel()
+	md := strings.Join([]string{
+		"# Title",
+		"",
+		"### Subheading",
+		"",
+		"Link [Docs](https://example.test/docs), auto <https://example.test/auto>, image ![Alt](https://example.test/img.png), hard break  ",
+		"next line.",
+		"",
+		"| Name | Value |",
+		"| --- | --- |",
+		"| Go | 1.27 |",
+		"",
+		"---",
+		"",
+		"    indented code line",
+		"",
+		"<div>plain html block</div>",
+		"",
+	}, "\n")
+	out, err := render.ArticleBody(md, render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody rich markdown error: %v", err)
+	}
+	for _, want := range []string{"Title", "### Subheading", "Docs (https://example.test/docs)", "https://example.test/auto", "Alt", "Name | Value", "Go | 1.27", "──────────", "indented code line", "<div>plain html block</div>"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rich markdown missing %q:\n%s", want, out)
+		}
+	}
+	if _, err := render.Finalize(out); err != nil {
+		t.Fatalf("Finalize rich markdown: %v", err)
+	}
+
+	for _, bad := range []string{
+		"[bad](https://example.test/&#x202e;)",
+		"![bad](https://example.test/&#x202e;)",
+		"<div>&#x202e;</div>",
+		"inline <span>&#x202e;</span> html",
+	} {
+		if _, err := render.ArticleBody(bad+"\n", render.Options{}); err == nil {
+			t.Errorf("ArticleBody accepted entity control in %q", bad)
+		}
+	}
+}
+
+func TestTerminalWidthAndNonFileTTY(t *testing.T) {
+	var buf bytes.Buffer
+	if render.IsTTY(&buf) {
+		t.Fatal("bytes.Buffer must not report TTY")
+	}
+	t.Setenv("COLUMNS", "100")
+	if got := render.TerminalWidth(&buf); got != 100 {
+		t.Fatalf("TerminalWidth(COLUMNS=100) = %d, want 100", got)
+	}
+	t.Setenv("COLUMNS", "invalid")
+	if got := render.TerminalWidth(&buf); got != 80 {
+		t.Fatalf("TerminalWidth(invalid) = %d, want 80", got)
+	}
+}
+
+func TestCRLFHardBreakGFMAndDepthGuard(t *testing.T) {
+	t.Parallel()
+
+	crlfMD := "# Title\r\n\r\n<div>footer</div>\r\n"
+	out, err := render.ArticleBody(crlfMD, render.Options{Color: false, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody CRLF error: %v", err)
+	}
+	if _, err := render.Finalize(out); err != nil {
+		t.Fatalf("Finalize CRLF error: %v", err)
+	}
+
+	doc := sampleProfile()
+	doc.Biography = []string{"Line one\r\nLine two\r\n"}
+	about, err := render.About(doc, render.Options{Color: false, Width: 80})
+	if err != nil {
+		t.Fatalf("About CRLF error: %v", err)
+	}
+	if _, err := render.Finalize(about); err != nil {
+		t.Fatalf("Finalize About CRLF error: %v", err)
+	}
+
+	hardBreakBold := "> **bold line one  \n> bold line two**\n"
+	hbOut, err := render.ArticleBody(hardBreakBold, render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody hard break bold error: %v", err)
+	}
+	sgrRe := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	hbLines := strings.Split(hbOut, "\n")
+	if len(hbLines) != 2 || !strings.Contains(hbLines[1], "│ \x1b[1mbold line two\x1b[0m") {
+		t.Fatalf("hard break line 2 did not reopen bold after gutter: %q", hbOut)
+	}
+	for i, line := range hbLines {
+		active := false
+		for _, tok := range sgrRe.FindAllString(line, -1) {
+			active = tok != "\x1b[0m"
+		}
+		if active {
+			t.Errorf("hard break line %d left ANSI SGR open: %q", i, line)
+		}
+	}
+
+	nestedBold, err := render.ArticleBody("****nested****\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody nested bold error: %v", err)
+	}
+	if strings.Contains(nestedBold, "\x1b[1m\x1b[1m") {
+		t.Fatalf("nested bold emitted duplicate SGR: %q", nestedBold)
+	}
+
+	gfm := "- [x] Done task\n- [ ] Open task\n\n~~Old~~ new.\n"
+	plainGFM, err := render.ArticleBody(gfm, render.Options{Color: false, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody GFM plain error: %v", err)
+	}
+	for _, want := range []string{"[x] Done task", "[ ] Open task", "~~Old~~"} {
+		if !strings.Contains(plainGFM, want) {
+			t.Errorf("plain GFM missing %q:\n%s", want, plainGFM)
+		}
+	}
+	colorGFM, err := render.ArticleBody(gfm, render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("ArticleBody GFM color error: %v", err)
+	}
+	if !strings.Contains(colorGFM, "\x1b[9mOld\x1b[0m") {
+		t.Errorf("color GFM missing strikethrough ANSI:\n%s", colorGFM)
+	}
+
+	deep := strings.Repeat("> ", api.MaxDepth+5) + "deep\n"
+	if _, err := render.ArticleBody(deep, render.Options{Color: false, Width: 80}); err == nil || !strings.Contains(err.Error(), "nested over") {
+		t.Fatalf("deep Markdown got err=%v, want nested over error", err)
+	}
+
+	// Regression: preceding code spans must never underflow the AST depth counter.
+	codeThenDeep := strings.Repeat("`x` ", 40) + "\n\n" + deep
+	if _, err := render.ArticleBody(codeThenDeep, render.Options{Color: false, Width: 80}); err == nil || !strings.Contains(err.Error(), "nested over") {
+		t.Fatalf("code spans + deep Markdown bypassed depth guard: err=%v", err)
 	}
 }

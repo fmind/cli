@@ -1,17 +1,54 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="fmind: Portfolio, tech news, and MCP server in your terminal" width="760">
+</p>
+
 # fmind
 
-[![CI](https://github.com/fmind/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/cli/actions/workflows/ci.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/fmind/cli/v5.svg)](https://pkg.go.dev/github.com/fmind/cli/v5) [![Release](https://img.shields.io/github/v/release/fmind/cli)](https://github.com/fmind/cli/releases/latest) [![Go Version](https://img.shields.io/github/go-mod/go-version/fmind/cli)](go.mod) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
+[![CI](https://github.com/fmind/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/cli/actions/workflows/ci.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/fmind/cli/v6.svg)](https://pkg.go.dev/github.com/fmind/cli/v6) [![Release](https://img.shields.io/github/v/release/fmind/cli)](https://github.com/fmind/cli/releases/latest) [![Go Version](https://img.shields.io/github/go-mod/go-version/fmind/cli)](go.mod) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
 
-Read [Médéric Hurier's](https://www.fmind.dev/) portfolio and daily tech news from the terminal, or bridge its `/mcp` server over stdio.
+Read [Médéric Hurier's](https://www.fmind.dev/) portfolio and daily tech news straight from your terminal.
 
-<img src="https://raw.githubusercontent.com/fmind/cli/main/docs/assets/preview.png" alt="Terminal output of running fmind, showing Médéric Hurier's profile card with role, headline, location, availability status, and links." width="760">
+Bridge the read-only `www.fmind.dev/mcp` server over stdio for any MCP-capable coding agent.
 
-## Installation
+Every command runs as a single static Go binary (`CGO_ENABLED=0`) fetching live data with **no local cache**.
 
-Install with [Homebrew](https://brew.sh/) (macOS / Linux) or [Scoop](https://scoop.sh/) (Windows):
+```mermaid
+mindmap
+  root((fmind))
+    Reading
+      articles
+      search
+      read
+      tags
+      news
+    Portfolio
+      whoami
+      about
+      skills
+      experiences
+      projects
+      papers
+      hire
+    Agents
+      mcp stdio bridge
+    Shell
+      JSON output
+      Completions
+```
+
+## Features
+
+- **Curated news and writing**: Search articles, read Markdown in the terminal, and browse daily curated tech links.
+- **Live portfolio data**: Query biography, skills, engagements, certifications, papers, projects, tools, and hiring services.
+- **Built-in MCP bridge**: Expose `https://www.fmind.dev/mcp` tools, resources, and prompts over stdio via the [official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk).
+- **Scriptable CLI**: Emit top-level `--json` objects with stderr error envelopes for `jq`, `--raw` Markdown for `glow`, and completions for `bash`, `zsh`, `fish`, and `pwsh`.
+
+## Install
+
+Install with **Homebrew** (macOS / Linux) or **Scoop** (Windows):
 
 ```bash
-# macOS / Linux
+# macOS / Linux (pass --no-quarantine on macOS if Gatekeeper prompts for unsigned binaries)
 brew install fmind/tap/fmind
 
 # Windows
@@ -19,81 +56,69 @@ scoop bucket add fmind https://github.com/fmind/scoop-bucket
 scoop install fmind/fmind
 ```
 
-Or use `mise`, `go install`, or a static Linux, macOS, or Windows binary (`amd64` or `arm64`) with `checksums.txt` from [GitHub Releases](https://github.com/fmind/cli/releases/latest):
+Or install via `mise`, Go, or a static archive from [GitHub Releases](https://github.com/fmind/cli/releases/latest):
 
 ```bash
 mise use -g github:fmind/cli
-go install github.com/fmind/cli/v5/cmd/fmind@latest
+go install github.com/fmind/cli/v6/cmd/fmind@latest
 ```
 
-Requires Go 1.27+ to build from source, and HTTPS access to `www.fmind.dev`.
+> **Migration note (v6)**: List commands now emit top-level JSON objects (`articles`, `editions`, `total`, `truncated`), `--color` accepts `auto|always|never` (with `--no-color` alias), `--timeout` configures per-request deadlines, and `--json` failures emit JSON error envelopes on stderr. Replace legacy `uv tool install 'fmind[mcp]'` with one of the installs above and invoke `fmind mcp` directly.
 
-Every command fetches live data with no local cache.
+## Usage
 
-> **Migration note (v5.0.0)**: `fmind` was rewritten from Python to a single static Go 1.27 binary (`CGO_ENABLED=0`) with the stdio MCP bridge built in. Replace `uv tool install 'fmind[mcp]'` with Homebrew (`brew install fmind/tap/fmind`), Scoop (`scoop install fmind/fmind`), `mise use -g github:fmind/cli`, `go install github.com/fmind/cli/v5/cmd/fmind@latest`, or a release archive, and invoke `fmind mcp` directly.
-
-## Commands
+<img src="docs/assets/demo.gif" alt="fmind CLI terminal demo showing profile card, recent articles, and article search." width="760">
 
 Running `fmind` with no subcommand shows `whoami`.
 
-**Reading and news**
+### Reading and news
 
-| Command                                               | Shows                                                 |
-| ----------------------------------------------------- | ----------------------------------------------------- |
-| `fmind articles [--limit <n>]`                        | Recent articles                                       |
-| `fmind search [query...] [--tag <tag>] [--limit <n>]` | Articles matching all terms, newest first             |
-| `fmind read <slug> [--raw]`                           | One article rendered in the terminal, or raw Markdown |
-| `fmind tags`                                          | Article tags with counts and search hints             |
-| `fmind news [query...] [--limit <n>]`                 | Daily curated links, newest edition first             |
+| Command                                               | Shows                                             |
+| :---------------------------------------------------- | :------------------------------------------------ |
+| `fmind articles [--limit <n>]`                        | Recent articles                                   |
+| `fmind search [query...] [--tag <tag>] [--limit <n>]` | Articles matching all terms, newest first         |
+| `fmind read <slug> [--raw]`                           | One article rendered in terminal, or raw Markdown |
+| `fmind tags`                                          | Article tags with counts and search hints         |
+| `fmind news [query...] [--limit <n>]`                 | Daily curated links, newest edition first         |
 
-**Portfolio**
+### Portfolio
 
-| Command                        | Shows                                                         |
-| ------------------------------ | ------------------------------------------------------------- |
-| `fmind whoami`                 | Name, headline, location, experience, availability, and links |
-| `fmind about`                  | Biography                                                     |
-| `fmind skills`                 | Core expertise                                                |
-| `fmind experiences`            | Engagements in website order                                  |
-| `fmind certifications`         | Certifications, PhD, and specializations                      |
-| `fmind community`              | Ambassador and advisory roles                                 |
-| `fmind papers`                 | Doctorate and peer-reviewed papers, with code links           |
-| `fmind projects [--limit <n>]` | Open-source projects and video series, with code links        |
-| `fmind sites`                  | Interactive tools published alongside the writing             |
-| `fmind hire`                   | Services available to book                                    |
+| Command                        | Shows                                               |
+| :----------------------------- | :-------------------------------------------------- |
+| `fmind whoami`                 | Name, headline, location, availability, and links   |
+| `fmind about`                  | Biography                                           |
+| `fmind skills`                 | Core expertise                                      |
+| `fmind experiences`            | Engagements in website order                        |
+| `fmind certifications`         | Certifications, PhD, and specializations            |
+| `fmind community`              | Ambassador and advisory roles                       |
+| `fmind papers`                 | Doctorate and peer-reviewed papers, with code links |
+| `fmind projects [--limit <n>]` | Open-source projects and video series               |
+| `fmind sites`                  | Interactive decision tools                          |
+| `fmind hire`                   | Services available to book                          |
 
-**MCP and shell completions**
-
-| Command                                    | Shows                                                        |
-| ------------------------------------------ | ------------------------------------------------------------ |
-| `fmind mcp`                                | Built-in stdio MCP bridge to `www.fmind.dev/mcp`             |
-| `fmind completion <bash\|zsh\|fish\|pwsh>` | Shell completion script for `bash`, `zsh`, `fish`, or `pwsh` |
-
-**Shared options**
-
-- `--limit <n>` accepts `1` to `200` (defaults: `6` for `articles` and `projects`, `10` for `search`, `1` edition for `news` or `10` with terms).
-- `--json` works before or after any command except `mcp`, and overrides `read --raw`.
-- `--color` / `--no-color` (respecting `NO_COLOR`) work before or after any command; `--version` goes before the command, and `-h` / `--help` works everywhere.
-
-## Examples
+### Examples
 
 ```bash
-fmind news                                         # today's curated tech links
-fmind news agent security                          # filter recent editions by keyword or date
-fmind search agent security --tag MLOps --limit 3  # filter articles by terms and tag
-fmind read <slug>                                  # read an article by exact or unique partial slug
+fmind news                                         # Today's curated tech links
+fmind news agent security                          # Filter recent editions by keyword
+fmind search agent security --tag MLOps --limit 3  # Filter articles by terms and tag
+fmind read <slug>                                  # Read an article by exact or partial slug
 ```
 
-Pass `--json` for raw JSON on stdout, or `--raw` on `fmind read` for plain Markdown:
+Pipe `--json` into `jq` or `--raw` into `glow`:
 
 ```bash
-fmind articles --limit 20 --json | jq -r '.[] | "\(.date[:10])  \(.title)"'
-fmind news --limit 7 --json | jq -r '.[].items[] | "\(.domain)  \(.title)"'
-fmind read "$(fmind articles --limit 1 --json | jq -r '.[0].slug')" --raw | glow -
+fmind articles --limit 20 --json | jq -r '.articles[] | "\(.date[:10])  \(.title)"'
+fmind read "$(fmind articles --limit 1 --json | jq -r '.articles[0].slug')" --raw | glow -
 ```
 
-## MCP over stdio
+Shared flags: `--limit <n>` (`1` to `200`), `--json`, `--color=auto|always|never`, `--no-color`, `--timeout <duration>`, `--version`, and `-h` / `--help`.
 
-Add `fmind` to any MCP host to expose the read-only tools, resources, and prompts from `https://www.fmind.dev/mcp` over stdio:
+Generate shell completions with `fmind completion <bash|zsh|fish|pwsh>`.
+
+### MCP over stdio
+
+Add `fmind` to any MCP host to expose the read-only `www.fmind.dev/mcp` server over stdio:
 
 ```json
 {
@@ -106,23 +131,21 @@ Add `fmind` to any MCP host to expose the read-only tools, resources, and prompt
 }
 ```
 
-The built-in bridge uses the [official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) with no local cache.
-
 ## Development
 
-```bash
-mise install && mise run install  # toolchain, Go modules, and git hooks
-mise run test                     # offline test suite and claims verification
-mise run claims                   # regenerate claims/ living specifications
-mise run all                      # static checks, tests, claims check, and build
-mise run format                   # format Go, JSON, Markdown, TOML, YAML
-mise run vuln                     # online govulncheck vulnerability scan
-mise run smoke                    # live API, article, and MCP check
-```
+| Task               | Purpose                                           |
+| :----------------- | :------------------------------------------------ |
+| `mise run install` | Download Go modules and install Git hooks         |
+| `mise run format`  | Format Go, JSON, Markdown, TOML, and YAML         |
+| `mise run claims`  | Regenerate `claims/` living specifications        |
+| `mise run test`    | Run offline tests and verify `claims/` drift      |
+| `mise run all`     | Run static checks, tests, claims check, and build |
+| `mise run vuln`    | Online `govulncheck` vulnerability scan           |
+| `mise run smoke`   | Live API, article, and MCP check                  |
 
-Set `FMIND_PROFILE_URL` to target another origin for all endpoints (for example, `FMIND_PROFILE_URL=http://127.0.0.1:8080/api/profile fmind whoami`).
+Set `FMIND_PROFILE_URL` to target another origin (for example `http://127.0.0.1:8080/api/profile`).
 
-Browse [claims/README.md](claims/README.md) for committed living specifications and [AGENTS.md](AGENTS.md) for repo invariants.
+Browse [claims/README.md](claims/README.md) for living specifications and [AGENTS.md](AGENTS.md) for invariants.
 
 ## Security
 

@@ -26,10 +26,11 @@ mise run clean
 ### 2. Commit, push, and tag
 
 - Commit `chore(release): vX.Y.Z` with Lefthook enabled, push `origin main`, and wait for exact-HEAD CI to pass.
-- Create a signed annotated tag and push it to trigger `cd.yml`.
+- Create and verify a signed annotated tag (explicit `-a` skips signing even with `tag.forceSignAnnotated=true`), then push it to trigger `cd.yml`.
 
 ```bash
-git tag "vX.Y.Z" -m "vX.Y.Z" "$(git rev-parse HEAD)"
+git tag -s "vX.Y.Z" -m "vX.Y.Z" "$(git rev-parse HEAD)"
+git verify-tag "vX.Y.Z"
 git push origin "refs/tags/vX.Y.Z"
 ```
 
@@ -37,7 +38,7 @@ git push origin "refs/tags/vX.Y.Z"
 
 - Confirm GitHub Release assets and `checksums.txt` are published.
 - Confirm `Casks/fmind.rb` is updated in `fmind/homebrew-tap` and `bucket/fmind.json` in `fmind/scoop-bucket` (requires `HOMEBREW_TAP_TOKEN` and `SCOOP_BUCKET_TOKEN` in the `release` GitHub environment).
-- Verify provenance with `gh attestation verify` and test installation via `go install github.com/fmind/cli/v5/cmd/fmind@vX.Y.Z`.
+- Verify provenance with `gh attestation verify` and test installation via `go install github.com/fmind/cli/v6/cmd/fmind@vX.Y.Z`.
 
 ## Gotchas
 

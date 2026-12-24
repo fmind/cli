@@ -1,9 +1,9 @@
-module github.com/fmind/cli/v5
+module github.com/fmind/cli/v6
 
 go 1.27
 
 require (
-	github.com/fmind/go-claims v0.2.3
+	github.com/fmind/go-claims v0.2.4
 	github.com/google/go-cmp v0.7.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/urfave/cli/v3 v3.16.2
@@ -26,5 +26,7 @@ tool github.com/fmind/go-claims/cmd/go-claims
 
 ignore (
 	claims
+	dist
 	docs
+	tmp
 )

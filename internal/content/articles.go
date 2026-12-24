@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v5/internal/api"
+	"github.com/fmind/cli/v6/internal/api"
 )
 
 // LatestArticles returns the most recently published articles, newest first,
@@ -53,8 +53,8 @@ func hasTagFold(tags []string, want string) bool {
 }
 
 // SearchArticles returns newest-first articles matching every whitespace-separated term
-// in query (and tag when non-empty). Both comparisons are case-insensitive.
-func SearchArticles(articles []api.Article, query, tag string, limit int) []api.Article {
+// in query (and tag when non-empty), plus the total match count before limit truncation.
+func SearchArticles(articles []api.Article, query, tag string, limit int) (shown []api.Article, total int) {
 	terms := strings.Fields(strings.ToLower(query))
 	wantTag := strings.ToLower(tag)
 	found := make([]api.Article, 0, len(articles))
@@ -67,7 +67,7 @@ func SearchArticles(articles []api.Article, query, tag string, limit int) []api.
 		}
 		found = append(found, a)
 	}
-	return LatestArticles(found, limit)
+	return LatestArticles(found, limit), len(found)
 }
 
 // ArticleCandidates returns exact slug match when present, otherwise all slugs containing wanted.
