@@ -48,13 +48,15 @@ mindmap
 Install with **Homebrew** (macOS / Linux) or **Scoop** (Windows):
 
 ```bash
-# macOS / Linux (pass --no-quarantine on macOS if Gatekeeper prompts for unsigned binaries)
+# macOS / Linux
 brew install fmind/tap/fmind
 
 # Windows
 scoop bucket add fmind https://github.com/fmind/scoop-bucket
 scoop install fmind/fmind
 ```
+
+On macOS, allow unsigned binaries in _System Settings > Privacy & Security_ or run `xattr -dr com.apple.quarantine "$(brew --prefix)/Caskroom/fmind"`.
 
 Or install via `mise`, Go, or a static archive from [GitHub Releases](https://github.com/fmind/cli/releases/latest):
 
