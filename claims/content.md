@@ -21,17 +21,17 @@ Default list limits, article search and reading, daily news filtering, and clean
 
 Status: [implemented]
 
-The articles, search, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.
+The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.
 
 Steps:
 
-- [x] Verify default JSON object counts and metadata for articles, search, projects, and news
+- [x] Verify default JSON object counts and metadata for articles, projects, and news
 - [x] Verify explicit --limit minimum and maximum boundary values succeed
 
 Records:
 
 - `articles_default_limit`: `6`
-- `search_default_limit`: `10`
+- `articles_filtered_default_limit`: `10`
 - `projects_default_limit_per_list`: `6`
 - `news_default_editions`: `1`
 - `news_search_default_editions`: `10`
@@ -69,12 +69,12 @@ Metadata:
 
 Status: [implemented]
 
-fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind search command on misses, and truncates long ambiguous slug lists.
+fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind articles command on misses, and truncates long ambiguous slug lists.
 
 Steps:
 
 - [x] Read a unique partial slug in both rendered terminal and --raw Markdown modes
-- [x] Refuse a missing dash-prefixed slug with a shell-safe fmind search -- hint
+- [x] Refuse a missing dash-prefixed slug with a shell-safe fmind articles -- hint
 - [x] Refuse an ambiguous partial slug and truncate the candidate list
 
 Records:
@@ -91,7 +91,7 @@ Metadata:
 
 Status: [implemented]
 
-fmind tags prints search --tag hints, fmind search requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.
+fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.
 
 Steps:
 

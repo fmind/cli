@@ -12,7 +12,7 @@ Agreed defaults, non-goals, and operational budgets for `fmind` that sit alongsi
 | Max JSON nesting depth | `32` containers (scalars excluded)                                 | Claim (`SAFE-BOUNDS`), unit (`internal/api/api_test.go`)                      |
 | Max Markdown AST depth | `32` levels (`8 MiB` rendered output cap)                          | Unit (`internal/render/render_test.go`)                                       |
 | Max HTTP redirects     | `3` hops, same-origin only, no HTTPS downgrade, IP-pinned dialing  | Claim (`SAFE-REDIRECT`), unit (`internal/api/api_test.go`)                    |
-| List default limits    | `articles=6`, `search=10`, `projects=6`, `news=1` (`10` with query) | Claim (`CONTENT-LIMITS`)                                                      |
+| List default limits    | `articles=6` (`10` when filtering), `projects=6`, `news=1` (`10` with query) | Claim (`CONTENT-LIMITS`)                                                      |
 | `--limit` bounds       | `1` to `200`                                                       | Claims (`CONTENT-LIMITS`, `SAFE-USAGE`)                                       |
 | Ambiguous slug preview | `10` candidates before `(+N more)`                                 | Claim (`CONTENT-READ`)                                                        |
 | JSON output contract   | Top-level objects, `total`/`truncated`, stderr JSON error envelope | Claims (`CLI-JSON`, `CONTENT-LIMITS`, `SAFE-BOUNDS`), `internal/cli/cli_test.go` |

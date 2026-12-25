@@ -11,23 +11,93 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
+)
+
+type (
+	proxyAddrKey struct{}
+	proxyURLKey  struct{}
 )
 
 var sensitiveRedirectHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie"}
 
 // Client fetches bounded, validated documents from the live origin using a per-run timeout.
 type Client struct {
-	timeout time.Duration
-	version string
+	profileURL string
+	timeout    time.Duration
+	version    string
+	mu         sync.Mutex
+	trPublic   *Transport
+	trLoopback *Transport
 }
 
-// NewClient returns a stateless HTTP API client bound to timeout and CLI version.
-func NewClient(timeout time.Duration, version string) *Client {
+// NewClient returns a stateless HTTP API client bound to profileURL, timeout, and CLI version.
+func NewClient(profileURL string, timeout time.Duration, version string) *Client {
 	if timeout <= 0 {
 		timeout = Timeout
 	}
-	return &Client{timeout: timeout, version: version}
+	return &Client{profileURL: profileURL, timeout: timeout, version: version}
+}
+
+// Close releases idle connections held by the client's HTTP transports.
+func (c *Client) Close() {
+	c.mu.Lock()
+	pub, loop := c.trPublic, c.trLoopback
+	c.mu.Unlock()
+	if pub != nil {
+		pub.CloseIdleConnections()
+	}
+	if loop != nil {
+		loop.CloseIdleConnections()
+	}
+}
+
+// Transport wraps http.Transport with per-request proxy resolution and connect-time IP pinning.
+type Transport struct {
+	tr *http.Transport
+}
+
+// NewTransport returns a hardened HTTP transport with explicit timeouts, call-time proxy resolution,
+// and connect-time IP pinning.
+func NewTransport(timeout time.Duration, allowLoopback bool) *Transport {
+	return &Transport{
+		tr: &http.Transport{
+			Proxy: func(req *http.Request) (*url.URL, error) {
+				if u, ok := req.Context().Value(proxyURLKey{}).(*url.URL); ok {
+					return u, nil
+				}
+				return nil, nil
+			},
+			DialContext:           pinnedDialContext(timeout, allowLoopback),
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          10,
+			IdleConnTimeout:       30 * time.Second,
+			TLSHandshakeTimeout:   timeout,
+			ResponseHeaderTimeout: timeout,
+			ExpectContinueTimeout: time.Second,
+		},
+	}
+}
+
+// RoundTrip resolves the request proxy once and binds it to the request context for IP pinning.
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxyURL, err := ProxyFromEnv(req)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	ctx := context.WithValue(req.Context(), proxyURLKey{}, proxyURL)
+	ctx = context.WithValue(ctx, proxyAddrKey{}, proxyHostPort(proxyURL))
+	return t.tr.RoundTrip(req.Clone(ctx))
+}
+
+// CloseIdleConnections closes any idle connections held by the underlying transport.
+func (t *Transport) CloseIdleConnections() {
+	t.tr.CloseIdleConnections()
 }
 
 func isValidProxyScheme(s string) bool {
@@ -65,7 +135,7 @@ func ProxyFromEnv(req *http.Request) (*url.URL, error) {
 				return u2, nil
 			}
 		}
-		return nil, fmt.Errorf("invalid proxy URL %q", proxy)
+		return nil, errors.New("invalid proxy URL")
 	}
 	return proxyURL, nil
 }
@@ -82,6 +152,9 @@ func firstEnv(keys ...string) string {
 func useProxy(u *url.URL) bool {
 	if u.Host == "" {
 		return true
+	}
+	if IsLoopbackHost(u.Hostname()) {
+		return false
 	}
 	noProxy := firstEnv("NO_PROXY", "no_proxy")
 	if noProxy == "" {
@@ -147,243 +220,68 @@ func proxyDefaultPort(scheme string) string {
 	}
 }
 
-func activeProxyEnvValues() []string {
-	var vals []string
-	if os.Getenv("REQUEST_METHOD") == "" {
-		if v := firstEnv("HTTP_PROXY", "http_proxy"); v != "" {
-			vals = append(vals, v)
-		}
+func proxyHostPort(u *url.URL) string {
+	if u == nil {
+		return ""
 	}
-	if v := firstEnv("HTTPS_PROXY", "https_proxy"); v != "" {
-		vals = append(vals, v)
+	port := u.Port()
+	if port == "" {
+		port = proxyDefaultPort(u.Scheme)
 	}
-	if v := firstEnv("ALL_PROXY", "all_proxy"); v != "" {
-		vals = append(vals, v)
-	}
-	return vals
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
-func isConfiguredProxyAddr(addr string) bool {
-	dialHost, dialPort, err := net.SplitHostPort(addr)
-	if err != nil {
-		return false
-	}
-	dialHost = strings.ToLower(dialHost)
-	for _, raw := range activeProxyEnvValues() {
-		u, err := url.Parse(raw)
-		if err != nil || !isValidProxyScheme(u.Scheme) || u.Host == "" {
-			if strings.Contains(raw, "://") {
-				continue
+func ipPinControl(loopbackOnly bool) func(context.Context, string, string, syscall.RawConn) error {
+	return func(_ context.Context, _, address string, _ syscall.RawConn) error {
+		ipStr, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip, err := netip.ParseAddr(ipStr)
+		if err != nil {
+			return err
+		}
+		if loopbackOnly {
+			if ip.Zone() != "" || !ip.Unmap().IsLoopback() {
+				return &Error{Code: "runtime_error", Msg: "refusing non-loopback address for loopback origin"}
 			}
-			u, err = url.Parse("http://" + raw)
-			if err != nil || u.Host == "" {
-				continue
-			}
+			return nil
 		}
-		pPort := u.Port()
-		if pPort == "" {
-			pPort = proxyDefaultPort(u.Scheme)
+		if IsBlockedIP(ip) {
+			return &Error{Code: "runtime_error", Msg: "refusing connection to a non-public IP address"}
 		}
-		if strings.EqualFold(u.Hostname(), dialHost) && pPort == dialPort {
-			return true
-		}
+		return nil
 	}
-	return false
 }
 
-func lookupHostIPs(ctx context.Context, host string) ([]netip.Addr, error) {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		return []netip.Addr{ip}, nil
-	}
-	resolved, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err == nil && len(resolved) > 0 {
-		return resolved, nil
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return nil, ctx.Err()
-	}
-	if IsTimeout(ctx, err) {
-		return nil, &Error{Code: "timeout", Msg: "the website request timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
-	}
-	return nil, &Error{Code: "runtime_error", Msg: "could not resolve the website host"}
-}
-
-func resolvePinnedAddrs(ctx context.Context, host string, allowLoopback bool) ([]netip.Addr, error) {
-	addrs, err := lookupHostIPs(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]netip.Addr, 0, len(addrs))
-	for _, ip := range addrs {
-		u := ip.Unmap()
-		if allowLoopback && IsLoopbackHost(host) {
-			if !u.IsLoopback() {
-				return nil, &Error{Code: "runtime_error", Msg: "refusing non-loopback address for loopback origin"}
-			}
-		} else if IsBlockedIP(u) {
-			return nil, &Error{Code: "runtime_error", Msg: "refusing connection to a non-public IP address"}
-		}
-		out = append(out, u)
-	}
-	return out, nil
-}
-
-const happyEyeballsDelay = 300 * time.Millisecond
-
-func splitByFamily(ips []netip.Addr) (primary, fallback []netip.Addr) {
-	firstIs4 := ips[0].Is4()
-	for _, ip := range ips {
-		if ip.Is4() == firstIs4 {
-			primary = append(primary, ip)
-		} else {
-			fallback = append(fallback, ip)
-		}
-	}
-	return primary, fallback
-}
-
-func dialSequential(ctx context.Context, dialer *net.Dialer, network string, ips []netip.Addr, port string) (net.Conn, error) {
-	var lastErr error
-	for i, ip := range ips {
-		attemptCtx := ctx
-		var cancel context.CancelFunc
-		if remaining := len(ips) - i; remaining > 1 {
-			perAttempt := time.Second
-			if dl, ok := ctx.Deadline(); ok {
-				if budget := time.Until(dl) / time.Duration(remaining); budget > 0 {
-					perAttempt = budget
-				}
-			}
-			attemptCtx, cancel = context.WithTimeout(ctx, perAttempt)
-		}
-		conn, err := dialer.DialContext(attemptCtx, network, net.JoinHostPort(ip.String(), port))
-		if cancel != nil {
-			cancel()
-		}
-		if err == nil {
-			return conn, nil
-		}
-		lastErr = err
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
-	return nil, lastErr
-}
-
-type dialResult struct {
-	conn net.Conn
-	err  error
-}
-
-func dialPinnedIPs(ctx context.Context, dialer *net.Dialer, network string, ips []netip.Addr, port string) (net.Conn, error) {
-	if len(ips) == 1 {
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-	}
-	primary, fallback := splitByFamily(ips)
-	if len(fallback) == 0 {
-		return dialSequential(ctx, dialer, network, primary, port)
-	}
-	raceCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	resCh := make(chan dialResult, 2)
-	go func() {
-		conn, err := dialSequential(raceCtx, dialer, network, primary, port)
-		resCh <- dialResult{conn: conn, err: err}
-	}()
-
-	timer := time.NewTimer(happyEyeballsDelay)
-	defer timer.Stop()
-
-	startedFallback := false
-	var firstErr error
-	startFallback := func() {
-		if startedFallback {
-			return
-		}
-		startedFallback = true
-		go func() {
-			conn, err := dialSequential(raceCtx, dialer, network, fallback, port)
-			resCh <- dialResult{conn: conn, err: err}
-		}()
-	}
-
-	select {
-	case res := <-resCh:
-		if res.err == nil {
-			cancel()
-			return res.conn, nil
-		}
-		firstErr = res.err
-		startFallback()
-	case <-timer.C:
-		startFallback()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-
-	// Wait for started goroutines so any late losing connection is closed cleanly.
-	var secondRes dialResult
-	pending := 1
-	if startedFallback {
-		pending = 2
-	}
-	if firstErr != nil {
-		pending = 1
-	}
-	for range pending {
-		res := <-resCh
-		if res.err == nil {
-			if secondRes.conn == nil {
-				secondRes = res
-				cancel()
-			} else {
-				_ = res.conn.Close()
-			}
-		} else if firstErr == nil {
-			firstErr = res.err
-		}
-	}
-	if secondRes.conn != nil {
-		return secondRes.conn, nil
-	}
-	return nil, firstErr
-}
-
-func pinnedDialContext(dialer *net.Dialer, allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
+func pinnedDialContext(timeout time.Duration, allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if isConfiguredProxyAddr(addr) {
-			return dialer.DialContext(ctx, network, addr)
-		}
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, err
 		}
-		ips, err := resolvePinnedAddrs(ctx, host, allowLoopback)
+		if proxyAddr, ok := ctx.Value(proxyAddrKey{}).(string); ok && proxyAddr != "" && net.JoinHostPort(strings.ToLower(host), port) == proxyAddr {
+			return (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+		}
+		dialer := &net.Dialer{
+			Timeout:        timeout,
+			KeepAlive:      30 * time.Second,
+			ControlContext: ipPinControl(allowLoopback && IsLoopbackHost(host)),
+		}
+		conn, err := dialer.DialContext(ctx, network, addr)
 		if err != nil {
+			if apiErr, ok := errors.AsType[*Error](err); ok {
+				return nil, apiErr
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, ctx.Err()
+			}
+			if IsTimeout(ctx, err) {
+				return nil, &Error{Code: "timeout", Msg: "the website request timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
+			}
 			return nil, err
 		}
-		return dialPinnedIPs(ctx, dialer, network, ips, port)
-	}
-}
-
-// NewTransport returns a hardened HTTP transport with explicit timeouts, call-time proxy resolution,
-// and connect-time IP pinning.
-func NewTransport(timeout time.Duration, allowLoopback bool) *http.Transport {
-	dialer := &net.Dialer{
-		Timeout:   timeout,
-		KeepAlive: 30 * time.Second,
-	}
-	return &http.Transport{
-		Proxy:                 ProxyFromEnv,
-		DialContext:           pinnedDialContext(dialer, allowLoopback),
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          10,
-		IdleConnTimeout:       30 * time.Second,
-		TLSHandshakeTimeout:   timeout,
-		ResponseHeaderTimeout: timeout,
-		ExpectContinueTimeout: time.Second,
+		return conn, nil
 	}
 }
 
@@ -437,15 +335,6 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// NewHTTPClient returns a cookie-free HTTP client enforcing bounds, timeouts, IP pinning, and safe redirects.
-func NewHTTPClient(timeout time.Duration, allowLoopback bool) *http.Client {
-	return &http.Client{
-		Transport:     NewTransport(timeout, allowLoopback),
-		Timeout:       timeout,
-		CheckRedirect: CheckRedirect,
-	}
-}
-
 // Download fetches targetURL within the client's timeout and MaxBytes, never exposing raw URLs or credentials in errors.
 func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte, error) {
 	u, err := ValidateHTTPURL(targetURL)
@@ -455,7 +344,7 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
 		return nil, &Error{Code: "runtime_error", Msg: "FMIND_PROFILE_URL must be a valid http(s) URL without credentials"}
 	}
@@ -463,11 +352,8 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Cache-Control", "no-cache")
 
-	tr := NewTransport(c.timeout, IsLoopbackHost(u.Hostname()))
-	defer tr.CloseIdleConnections()
 	httpClient := &http.Client{
-		Transport:     tr,
-		Timeout:       c.timeout,
+		Transport:     c.transport(IsLoopbackHost(u.Hostname())),
 		CheckRedirect: CheckRedirect,
 	}
 	resp, err := httpClient.Do(req)
@@ -511,4 +397,19 @@ func IsTimeout(ctx context.Context, err error) bool {
 	}
 	netErr, ok := errors.AsType[net.Error](err)
 	return ok && netErr.Timeout()
+}
+
+func (c *Client) transport(allowLoopback bool) *Transport {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if allowLoopback {
+		if c.trLoopback == nil {
+			c.trLoopback = NewTransport(c.timeout, true)
+		}
+		return c.trLoopback
+	}
+	if c.trPublic == nil {
+		c.trPublic = NewTransport(c.timeout, false)
+	}
+	return c.trPublic
 }

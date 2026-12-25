@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 func trimNewlines(s string) string {
@@ -92,15 +92,22 @@ func Whoami(doc *api.Profile, opts Options) string {
 	return strings.Join(rows, "\n")
 }
 
-// About renders biography paragraphs through the safe Markdown renderer.
+// About renders biography paragraphs through the safe Markdown renderer within shared output and scan budgets.
 func About(doc *api.Profile, opts Options) (string, error) {
+	remaining := api.MaxBytes
+	scanRemaining := api.MaxBytes
 	blocks := make([]string, 0, len(doc.Biography))
 	for _, p := range doc.Biography {
-		rendered, err := renderMarkdown(p, opts)
+		rendered, err := renderMarkdownBudget(p, opts, remaining, &scanRemaining)
 		if err != nil {
 			return "", err
 		}
-		blocks = append(blocks, entry(rendered))
+		block := entry(rendered)
+		if len(block) > remaining {
+			return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+		}
+		remaining -= len(block)
+		blocks = append(blocks, block)
 	}
 	return listing(blocks, "no biography published"), nil
 }
@@ -175,8 +182,8 @@ func Certifications(doc *api.Profile, opts Options) string {
 	return trimNewlines(strings.Join(blocks, ""))
 }
 
-// Projects renders open-source repositories and video series.
-func Projects(doc api.ProjectsPayload, opts Options) string {
+// Projects renders open-source repositories and video series with an optional summary footer.
+func Projects(doc api.ProjectsPayload, footer string, opts Options) string {
 	var blocks []string
 	for _, proj := range doc.OpenSource {
 		lines := []string{
@@ -199,7 +206,13 @@ func Projects(doc api.ProjectsPayload, opts Options) string {
 			Link(video.URL, opts.Color),
 		))
 	}
-	return listing(blocks, "no project published")
+	if len(blocks) == 0 {
+		return "no project published"
+	}
+	if footer != "" {
+		return strings.Join(blocks, "") + footer
+	}
+	return trimNewlines(strings.Join(blocks, ""))
 }
 
 // Articles renders article entries with shell-safe `fmind read` hints.
@@ -244,7 +257,7 @@ func Tags(doc *api.Profile, opts Options) string {
 		if count == 1 {
 			suffix = ""
 		}
-		hint := fmt.Sprintf("%d article%s · fmind search --tag %s", count, suffix, bold(ShellArg(tag.Name, false), opts.Color))
+		hint := fmt.Sprintf("%d article%s · fmind articles --tag %s", count, suffix, bold(ShellArg(tag.Name, false), opts.Color))
 		blocks = append(blocks, entry(accent(tag.Name, opts.Color), tag.Description, hint))
 	}
 	return listing(blocks, "no tag published")

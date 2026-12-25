@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 // LatestArticles returns the most recently published articles, newest first,

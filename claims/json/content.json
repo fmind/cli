@@ -11,7 +11,7 @@
               "value": 6
             },
             {
-              "key": "search_default_limit",
+              "key": "articles_filtered_default_limit",
               "value": 10
             },
             {
@@ -39,7 +39,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Verify default JSON object counts and metadata for articles, search, projects, and news"
+              "title": "Verify default JSON object counts and metadata for articles, projects, and news"
             },
             {
               "status": "passed",
@@ -57,7 +57,7 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "The articles, search, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
+      "summary": "The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
       "tags": [
         "cli",
         "content",
@@ -136,7 +136,7 @@
             },
             {
               "status": "passed",
-              "title": "Refuse a missing dash-prefixed slug with a shell-safe fmind search -- hint"
+              "title": "Refuse a missing dash-prefixed slug with a shell-safe fmind articles -- hint"
             },
             {
               "status": "passed",
@@ -154,7 +154,7 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind search command on misses, and truncates long ambiguous slug lists.",
+      "summary": "fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind articles command on misses, and truncates long ambiguous slug lists.",
       "tags": [
         "cli",
         "content"
@@ -194,7 +194,7 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "fmind tags prints search --tag hints, fmind search requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
+      "summary": "fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
       "tags": [
         "cli",
         "content"

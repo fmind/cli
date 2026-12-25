@@ -4,7 +4,7 @@
 
 # fmind
 
-[![CI](https://github.com/fmind/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/cli/actions/workflows/ci.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/fmind/cli/v6.svg)](https://pkg.go.dev/github.com/fmind/cli/v6) [![Release](https://img.shields.io/github/v/release/fmind/cli)](https://github.com/fmind/cli/releases/latest) [![Go Version](https://img.shields.io/github/go-mod/go-version/fmind/cli)](go.mod) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
+[![CI](https://github.com/fmind/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/cli/actions/workflows/ci.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/fmind/cli/v7.svg)](https://pkg.go.dev/github.com/fmind/cli/v7) [![Release](https://img.shields.io/github/v/release/fmind/cli)](https://github.com/fmind/cli/releases/latest) [![Go Version](https://img.shields.io/github/go-mod/go-version/fmind/cli)](go.mod) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
 
 Read [Médéric Hurier's](https://www.fmind.dev/) portfolio and daily tech news straight from your terminal.
 
@@ -17,7 +17,6 @@ mindmap
   root((fmind))
     Reading
       articles
-      search
       read
       tags
       news
@@ -62,10 +61,10 @@ Or install via `mise`, Go, or a static archive from [GitHub Releases](https://gi
 
 ```bash
 mise use -g github:fmind/cli
-go install github.com/fmind/cli/v6/cmd/fmind@latest
+go install github.com/fmind/cli/v7/cmd/fmind@latest
 ```
 
-> **Migration note (v6)**: List commands now emit top-level JSON objects (`articles`, `editions`, `total`, `truncated`), `--color` accepts `auto|always|never` (with `--no-color` alias), `--timeout` configures per-request deadlines, and `--json` failures emit JSON error envelopes on stderr. Replace legacy `uv tool install 'fmind[mcp]'` with one of the installs above and invoke `fmind mcp` directly.
+> **Migration note (v7)**: `fmind search` is merged into `fmind articles [query...] [--tag <tag>] [--limit <n>]` with a unified JSON object (`articles`, `total`, `truncated`, dropping `published`), `not_found` JSON error envelopes keep `message` and `hint` separated, and the Go module path is `github.com/fmind/cli/v7`. Replace legacy `uv tool install 'fmind[mcp]'` with one of the installs above and invoke `fmind mcp` directly.
 
 ## Usage
 
@@ -75,13 +74,12 @@ Running `fmind` with no subcommand shows `whoami`.
 
 ### Reading and news
 
-| Command                                               | Shows                                             |
-| :---------------------------------------------------- | :------------------------------------------------ |
-| `fmind articles [--limit <n>]`                        | Recent articles                                   |
-| `fmind search [query...] [--tag <tag>] [--limit <n>]` | Articles matching all terms, newest first         |
-| `fmind read <slug> [--raw]`                           | One article rendered in terminal, or raw Markdown |
-| `fmind tags`                                          | Article tags with counts and search hints         |
-| `fmind news [query...] [--limit <n>]`                 | Daily curated links, newest edition first         |
+| Command                                                 | Shows                                             |
+| :------------------------------------------------------ | :------------------------------------------------ |
+| `fmind articles [query...] [--tag <tag>] [--limit <n>]` | Recent or filtered articles, newest first         |
+| `fmind read <slug> [--raw]`                             | One article rendered in terminal, or raw Markdown |
+| `fmind tags`                                            | Article tags with counts and filter hints         |
+| `fmind news [query...] [--limit <n>]`                   | Daily curated links, newest edition first         |
 
 ### Portfolio
 
@@ -103,7 +101,7 @@ Running `fmind` with no subcommand shows `whoami`.
 ```bash
 fmind news                                         # Today's curated tech links
 fmind news agent security                          # Filter recent editions by keyword
-fmind search agent security --tag MLOps --limit 3  # Filter articles by terms and tag
+fmind articles agent security --tag MLOps --limit 3  # Filter articles by terms and tag
 fmind read <slug>                                  # Read an article by exact or partial slug
 ```
 

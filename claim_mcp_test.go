@@ -52,7 +52,7 @@ func TestClaimMCPBridge(t *testing.T) {
 			c.Case(claims.Case{Name: mode, Params: claims.Params{"mode": mode}}, func(sub *claims.C) {
 				profileURL := newMCPUpstreamServer(sub, versions)
 				session, stderr := startMCPClient(sub, profileURL)
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
 
 				var toolCount, resCount, tmplCount, promptCount int
@@ -140,7 +140,7 @@ func TestClaimMCPIsolation(t *testing.T) {
 	}, func(c *claims.C) {
 		profileURL := newMCPUpstreamServer(c, nil)
 		session, stderr := startMCPClient(c, profileURL)
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 
 		c.Step("Trigger failing tool and resource requests against the upstream", func() {

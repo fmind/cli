@@ -39,7 +39,7 @@ git push origin "refs/tags/vX.Y.Z"
 - Confirm GitHub Release assets and `checksums.txt` are published.
 - Confirm `Casks/fmind.rb` is updated in `fmind/homebrew-tap` and `bucket/fmind.json` in `fmind/scoop-bucket` (requires `HOMEBREW_TAP_TOKEN` and `SCOOP_BUCKET_TOKEN` in the `release` GitHub environment).
 - Confirm `fmind` is listed accurately in both `fmind/homebrew-tap` and `fmind/scoop-bucket` `README.md` tables when onboarding or changing its description.
-- Verify provenance on a downloaded release archive with `gh attestation verify <archive> --repo fmind/cli` (not `checksums.txt`, since `actions/attest` with `subject-checksums` attests each listed archive) and test installation via `go install github.com/fmind/cli/v6/cmd/fmind@vX.Y.Z`.
+- Verify provenance on a downloaded release archive with `gh attestation verify <archive> --repo fmind/cli` (not `checksums.txt`, since `actions/attest` with `subject-checksums` attests each listed archive) and test installation via `go install github.com/fmind/cli/v7/cmd/fmind@vX.Y.Z`.
 
 ## Gotchas
 

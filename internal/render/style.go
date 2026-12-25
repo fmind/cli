@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 const (
@@ -103,10 +103,11 @@ func Link(rawURL string, colored bool) string {
 	if !colored {
 		return rawURL
 	}
+	underlined := ansiUnderline + rawURL + ansiReset
 	if isSafeLinkURL(rawURL) {
-		return "\x1b]8;;" + rawURL + "\x1b\\" + ansiUnderline + rawURL + ansiReset + "\x1b]8;;\x1b\\"
+		return "\x1b]8;;" + rawURL + "\x1b\\" + underlined + "\x1b]8;;\x1b\\"
 	}
-	return ansiUnderline + rawURL + ansiReset
+	return underlined
 }
 
 func isSafeLinkURL(rawURL string) bool {
@@ -164,7 +165,7 @@ func visibleWidth(s string) int {
 
 func updateSGR(active []string, word string) []string {
 	for _, seq := range sgrSeqRe.FindAllString(word, -1) {
-		if seq == ansiReset {
+		if seq == ansiReset || seq == "\x1b[m" {
 			active = nil
 		} else if !slices.Contains(active, seq) {
 			active = append(active, seq)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 func buildSmokeBinary(t *testing.T) string {
@@ -77,8 +77,8 @@ func TestLiveSmoke(t *testing.T) {
 		variants = append(variants, []string{s}, []string{s, "--json"})
 	}
 	variants = append(variants,
-		[]string{"search", slug},
-		[]string{"search", slug, "--json"},
+		[]string{"articles", slug},
+		[]string{"articles", slug, "--json"},
 		[]string{"read", slug},
 		[]string{"read", slug, "--raw"},
 		[]string{"read", slug, "--json"},

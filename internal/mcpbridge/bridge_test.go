@@ -15,8 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v6/internal/api"
-	"github.com/fmind/cli/v6/internal/mcpbridge"
+	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v7/internal/mcpbridge"
 )
 
 type echoArgs struct {
@@ -106,7 +106,7 @@ func TestInMemoryForwardingAndNoCaching(t *testing.T) {
 	t.Cleanup(func() { _ = remote.Close() })
 
 	bCT, bST := mcp.NewInMemoryTransports()
-	bridge := mcpbridge.NewBridgeServer(remote, "6.0.0", api.Timeout)
+	bridge := mcpbridge.NewBridgeServer(remote, "7.0.0", api.Timeout)
 	bSS, err := bridge.Connect(ctx, bST, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -191,9 +191,9 @@ func TestHTTPClientHardening(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	client := mcpbridge.NewHTTPClient(api.Timeout, "6.0.0", true)
+	client := mcpbridge.NewHTTPClient(api.Timeout, "7.0.0", true)
 
-	getReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/session", nil)
+	getReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/session", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestHTTPClientHardening(t *testing.T) {
 	}
 
 	for _, path := range []string{"/gzip", "/sse"} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, http.NoBody)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ func TestHTTPClientHardening(t *testing.T) {
 		}
 	}
 
-	sessReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/session", nil)
+	sessReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/session", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,11 +245,11 @@ func TestHTTPClientPreservesCallerCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/mcp", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/mcp", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := mcpbridge.NewHTTPClient(api.Timeout, "6.0.0", true).Do(req)
+	resp, err := mcpbridge.NewHTTPClient(api.Timeout, "7.0.0", true).Do(req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -290,7 +290,7 @@ func TestCallToolPreservesInt64Precision(t *testing.T) {
 	t.Cleanup(func() { _ = remote.Close() })
 
 	bCT, bST := mcp.NewInMemoryTransports()
-	bSS, err := mcpbridge.NewBridgeServer(remote, "6.0.0", api.Timeout).Connect(ctx, bST, nil)
+	bSS, err := mcpbridge.NewBridgeServer(remote, "7.0.0", api.Timeout).Connect(ctx, bST, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +318,7 @@ func TestCallToolPreservesInt64Precision(t *testing.T) {
 
 func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 	t.Parallel()
+	testDone := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/redirect":
@@ -335,10 +336,12 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 			w.WriteHeader(http.StatusFound)
 		case "/slow":
 			select {
-			case <-time.After(300 * time.Millisecond):
-				w.WriteHeader(http.StatusOK)
 			case <-r.Context().Done():
+			case <-testDone:
 			}
+		case "/slow-redirect":
+			w.Header().Set("Location", "/slow")
+			w.WriteHeader(http.StatusTemporaryRedirect)
 		case "/big-header":
 			w.Header().Set("Content-Length", strconv.Itoa(api.MaxBytes+1))
 			w.WriteHeader(http.StatusOK)
@@ -351,8 +354,9 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(testDone) })
 
-	client := mcpbridge.NewHTTPClient(api.Timeout, "6.0.0", true)
+	client := mcpbridge.NewHTTPClient(api.Timeout, "7.0.0", true)
 
 	// 307 redirect follows safely while draining/closing redirect response.
 	reqRedir, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/redirect", bytes.NewReader([]byte("{}")))
@@ -382,7 +386,7 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 	}
 
 	// Slow upstream triggers synthetic 504 on short timeout.
-	fastClient := mcpbridge.NewHTTPClient(40*time.Millisecond, "6.0.0", true)
+	fastClient := mcpbridge.NewHTTPClient(40*time.Millisecond, "7.0.0", true)
 	slowReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/slow", bytes.NewReader([]byte("{}")))
 	if err != nil {
 		t.Fatal(err)
@@ -396,8 +400,24 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 		t.Fatalf("slow request status = %d, want 504", slowResp.StatusCode)
 	}
 
+	// Redirect-spanning outer deadline returns synthetic 504 instead of 502.
+	outerCtx, outerCancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer outerCancel()
+	redirSlowReq, err := http.NewRequestWithContext(outerCtx, http.MethodPost, srv.URL+"/slow-redirect", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	redirSlowResp, err := client.Do(redirSlowReq)
+	if err != nil {
+		t.Fatalf("slow redirect request error = %v, want synthetic 504", err)
+	}
+	_ = redirSlowResp.Body.Close()
+	if redirSlowResp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("slow redirect status = %d, want 504", redirSlowResp.StatusCode)
+	}
+
 	// Declared Content-Length > MaxBytes returns synthetic 502.
-	reqBigHdr, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/big-header", nil)
+	reqBigHdr, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/big-header", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +431,7 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 	}
 
 	// Streamed body exceeding MaxBytes aborts inside boundedBody.Read.
-	reqStream, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/big-stream", nil)
+	reqStream, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/big-stream", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +449,7 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 	deadSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	deadURL := deadSrv.URL
 	deadSrv.Close()
-	reqDead, err := http.NewRequestWithContext(t.Context(), http.MethodPost, deadURL+"/mcp", nil)
+	reqDead, err := http.NewRequestWithContext(t.Context(), http.MethodPost, deadURL+"/mcp", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,22 +464,22 @@ func TestHTTPClientBoundsRedirectsAndErrors(t *testing.T) {
 }
 
 func TestServeEndToEndAndErrors(t *testing.T) {
-	t.Setenv("FMIND_PROFILE_URL", "not-a-url")
-	if err := mcpbridge.Serve(t.Context(), "6.0.0", api.Timeout, nil); err == nil {
+	t.Parallel()
+	if err := mcpbridge.Serve(t.Context(), "not-a-url", "7.0.0", api.Timeout, nil); err == nil {
 		t.Fatal("Serve accepted invalid FMIND_PROFILE_URL")
 	}
 
 	// Slow upstream triggers typed timeout error during Connect.
-	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slowDone := make(chan struct{})
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(300 * time.Millisecond):
-			w.WriteHeader(http.StatusOK)
 		case <-r.Context().Done():
+		case <-slowDone:
 		}
 	}))
 	t.Cleanup(slowSrv.Close)
-	t.Setenv("FMIND_PROFILE_URL", slowSrv.URL+"/api/profile")
-	err := mcpbridge.Serve(t.Context(), "6.0.0", 40*time.Millisecond, nil)
+	t.Cleanup(func() { close(slowDone) })
+	err := mcpbridge.Serve(t.Context(), slowSrv.URL+"/api/profile", "7.0.0", 40*time.Millisecond, nil)
 	if apiErr, ok := errors.AsType[*api.Error](err); !ok || apiErr.Code != "timeout" {
 		t.Fatalf("Serve timeout got %v, want typed timeout error", err)
 	}
@@ -485,15 +505,13 @@ func TestServeEndToEndAndErrors(t *testing.T) {
 	httpSrv := httptest.NewServer(mux)
 	t.Cleanup(httpSrv.Close)
 
-	t.Setenv("FMIND_PROFILE_URL", httpSrv.URL+"/api/profile")
-
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	clientT, serverT := mcp.NewInMemoryTransports()
 
 	serveErr := make(chan error, 1)
 	go func() {
-		serveErr <- mcpbridge.Serve(ctx, "6.0.0", api.Timeout, serverT)
+		serveErr <- mcpbridge.Serve(ctx, httpSrv.URL+"/api/profile", "7.0.0", api.Timeout, serverT)
 	}()
 
 	host := mcp.NewClient(&mcp.Implementation{Name: "test-host", Version: "1.0.0"}, nil)
@@ -530,14 +548,14 @@ func TestPartialCapabilityBridge(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = uSS.Close() })
 
-	remote, err := mcpbridge.NewClient("6.0.0").Connect(ctx, uCT, nil)
+	remote, err := mcpbridge.NewClient("7.0.0").Connect(ctx, uCT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = remote.Close() })
 
 	bCT, bST := mcp.NewInMemoryTransports()
-	bSS, err := mcpbridge.NewBridgeServer(remote, "6.0.0", api.Timeout).Connect(ctx, bST, nil)
+	bSS, err := mcpbridge.NewBridgeServer(remote, "7.0.0", api.Timeout).Connect(ctx, bST, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

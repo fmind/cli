@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/cli/v6/internal/cli"
+	"github.com/fmind/cli/v7/internal/cli"
 )
 
 func syntheticSite(t *testing.T) *httptest.Server {
@@ -86,7 +86,7 @@ func syntheticSite(t *testing.T) *httptest.Server {
 func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errBuf bytes.Buffer
-	code = cli.Run(t.Context(), append([]string{"fmind"}, args...), &out, &errBuf, "6.0.0")
+	code = cli.Run(t.Context(), append([]string{"fmind"}, args...), &out, &errBuf, "7.0.0")
 	return code, out.String(), errBuf.String()
 }
 
@@ -96,7 +96,7 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	t.Setenv("COLUMNS", "80")
 
 	code, out, errOut := runCLI(t, "--version")
-	if code != 0 || strings.TrimSpace(out) != "fmind 6.0.0" || errOut != "" {
+	if code != 0 || strings.TrimSpace(out) != "fmind 7.0.0" || errOut != "" {
 		t.Fatalf("version got (%d, %q, %q)", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "--help")
@@ -105,7 +105,7 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	}
 	for _, sec := range []string{
 		"whoami", "about", "skills", "experiences", "certifications",
-		"community", "papers", "projects", "sites", "articles", "search", "read", "tags", "news", "hire", "mcp",
+		"community", "papers", "projects", "sites", "articles", "read", "tags", "news", "hire", "mcp",
 	} {
 		code, out, errOut = runCLI(t, sec, "-h")
 		if code != 0 || errOut != "" || !strings.Contains(out, "Examples:") {
@@ -120,9 +120,11 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	if strings.Contains(mcpOpts, "--json") || strings.Contains(mcpOpts, "--color") {
 		t.Fatalf("mcp --help must not advertise --json or --color flags:\n%s", mcpHelp)
 	}
-	_, newsHelp, _ := runCLI(t, "news", "--help")
-	if strings.Contains(newsHelp, "(default: 0)") {
-		t.Fatalf("news --help must not show (default: 0):\n%s", newsHelp)
+	for _, listHelpCmd := range []string{"articles", "news"} {
+		_, listHelp, _ := runCLI(t, listHelpCmd, "--help")
+		if strings.Contains(listHelp, "(default: 0)") {
+			t.Fatalf("%s --help must not show (default: 0):\n%s", listHelpCmd, listHelp)
+		}
 	}
 	for _, args := range [][]string{{"--version", "whoami"}, {"--version", "--json"}} {
 		code, out, errOut = runCLI(t, args...)
@@ -151,7 +153,6 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"projects", "open_source"},
 		{"sites", "site_pages"},
 		{"articles", "articles"},
-		{"search", "articles"},
 		{"tags", "tags"},
 		{"news", "editions"},
 		{"hire", "services"},
@@ -177,7 +178,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	}
 
 	// Out-of-range --limit rejected with exit 2 on all list commands.
-	for _, listCmd := range []string{"projects", "articles", "search", "news"} {
+	for _, listCmd := range []string{"projects", "articles", "news"} {
 		for _, bad := range []string{"0", "201"} {
 			code, out, errOut := runCLI(t, listCmd, "--limit", bad, "--json")
 			if code != 2 || out != "" {
@@ -193,33 +194,34 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	}
 
 	// Value flag --tag taking literal "--json" must not flip error envelope mode.
-	code, out, errOut := runCLI(t, "search", "--tag", "--json")
+	code, out, errOut := runCLI(t, "articles", "--tag", "--json")
 	if code != 1 || out != "" || !strings.HasPrefix(errOut, "fmind: ") {
-		t.Fatalf("search --tag --json got (%d, %q, %q), want plain-text exit 1", code, out, errOut)
+		t.Fatalf("articles --tag --json got (%d, %q, %q), want plain-text exit 1", code, out, errOut)
 	}
 
-	// Typed not_found JSON error envelope on unknown tag and missing slug.
-	code, out, errOut = runCLI(t, "search", "--tag", "Missing", "--json")
+	// Typed not_found JSON error envelope cleanly separates message and hint.
+	code, out, errOut = runCLI(t, "articles", "--tag", "Missing", "--json")
 	var notFoundEnv struct {
 		ErrorCode string `json:"error_code"`
+		Message   string `json:"message"`
 		Hint      string `json:"hint"`
 	}
-	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" {
-		t.Fatalf("search unknown tag --json got (%d, %q, %q)", code, out, errOut)
+	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" || strings.Contains(notFoundEnv.Message, "Choose one of:") || !strings.Contains(notFoundEnv.Hint, "Choose one of: Agent, LLM") {
+		t.Fatalf("articles unknown tag --json got (%d, %q, %q)", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "read", "missing-slug", "--json")
-	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" || !strings.Contains(notFoundEnv.Hint, "fmind search") {
+	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" || strings.Contains(notFoundEnv.Message, "Try:") || !strings.Contains(notFoundEnv.Hint, "fmind articles") {
 		t.Fatalf("read missing --json got (%d, %q, %q)", code, out, errOut)
 	}
 
-	code, out, errOut = runCLI(t, "--no-color", "search", "llm", "--tag", "LLM", "older")
+	code, out, errOut = runCLI(t, "--no-color", "articles", "llm", "--tag", "LLM", "older")
 	if code != 0 || !strings.Contains(out, "Older") || strings.Contains(out, "Newer") || errOut != "" {
-		t.Fatalf("interspersed search got (%d, %q, %q)", code, out, errOut)
+		t.Fatalf("interspersed articles filter got (%d, %q, %q)", code, out, errOut)
 	}
 
-	code, out, errOut = runCLI(t, "--no-color", "search", "--", "--tag", "NonExistentTag")
+	code, out, errOut = runCLI(t, "--no-color", "articles", "--", "--tag", "NonExistentTag")
 	if code != 0 || strings.TrimSpace(out) != "no article matches" || errOut != "" {
-		t.Fatalf("search after -- got (%d, %q, %q)", code, out, errOut)
+		t.Fatalf("articles after -- got (%d, %q, %q)", code, out, errOut)
 	}
 
 	code, out, errOut = runCLI(t, "--color=always", "read", "newer", "--raw", "--json")
@@ -244,6 +246,46 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	if code != 0 || errOut != "" || !strings.Contains(out, "Alex Example") {
 		t.Fatalf("--timeout 10s whoami got (%d, %q, %q)", code, out, errOut)
 	}
+
+	// Projects text mode displays an explicit summary footer.
+	code, out, errOut = runCLI(t, "--no-color", "projects")
+	if code != 0 || errOut != "" || !strings.HasSuffix(strings.TrimSpace(out), "1/1 open source · 1/1 video series") {
+		t.Fatalf("projects text footer missing: (%d, %q, %q)", code, out, errOut)
+	}
+
+	// Prescan regression checks matching urfave/cli/v3 flag parsing.
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		wantJSON bool
+		wantSub  string
+	}{
+		{"single-dash -json error", []string{"articles", "-json", "--color=bogus"}, true, "usage_error"},
+		{"single-dash -tag consumes --json", []string{"articles", "-tag", "--json", "--unknown-flag"}, false, "fmind: "},
+		{"--version=true suppresses JSON", []string{"--json", "--version=true", "--unknown-flag"}, false, "fmind: "},
+		{"unknown arg before completion keeps JSON", []string{"--json", "bogus", "completion", "--unknown"}, true, "usage_error"},
+		{"unknown arg before mcp keeps JSON", []string{"--json", "bogus", "mcp"}, true, "usage_error"},
+		{"unknown arg before --json uses JSON", []string{"bogus", "--json"}, true, "usage_error"},
+		{"unknown arg before --json and bad flag uses JSON", []string{"bogus", "--json", "--unknown"}, true, "usage_error"},
+		{"root --no-color rejected on mcp", []string{"--no-color", "mcp"}, false, "fmind: "},
+		{"root --color rejected on mcp", []string{"--color=always", "mcp"}, false, "fmind: "},
+	} {
+		code, out, errOut = runCLI(t, tc.args...)
+		if code != 2 || out != "" {
+			t.Errorf("%s got (%d, %q, %q), want exit 2 with empty stdout", tc.name, code, out, errOut)
+			continue
+		}
+		if tc.wantJSON {
+			var env struct {
+				ErrorCode string `json:"error_code"`
+			}
+			if err := json.Unmarshal([]byte(errOut), &env); err != nil || env.ErrorCode != tc.wantSub {
+				t.Errorf("%s bad JSON envelope: err=%v out=%q", tc.name, err, errOut)
+			}
+		} else if !strings.Contains(errOut, tc.wantSub) {
+			t.Errorf("%s stderr = %q, want substring %q", tc.name, errOut, tc.wantSub)
+		}
+	}
 }
 
 func TestSignalExitCodes(t *testing.T) {
@@ -251,12 +293,12 @@ func TestSignalExitCodes(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cli.ErrSIGINT)
 	var out, errBuf bytes.Buffer
-	if code := cli.Run(ctx, []string{"fmind", "whoami"}, &out, &errBuf, "6.0.0"); code != 130 {
+	if code := cli.Run(ctx, []string{"fmind", "whoami"}, &out, &errBuf, "7.0.0"); code != 130 {
 		t.Fatalf("SIGINT exit = %d, want 130", code)
 	}
 	ctx2, cancel2 := context.WithCancelCause(t.Context())
 	cancel2(cli.ErrSIGTERM)
-	if code := cli.Run(ctx2, []string{"fmind", "whoami"}, &out, &errBuf, "6.0.0"); code != 143 {
+	if code := cli.Run(ctx2, []string{"fmind", "whoami"}, &out, &errBuf, "7.0.0"); code != 143 {
 		t.Fatalf("SIGTERM exit = %d, want 143", code)
 	}
 }

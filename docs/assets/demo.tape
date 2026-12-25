@@ -66,7 +66,7 @@ Sleep 400ms
 Show
 
 Sleep 350ms
-Type "fmind search agent --limit 2"
+Type "fmind articles agent --limit 2"
 Enter
 Wait+Screen@10s /fmind read/
 Sleep 2.6s

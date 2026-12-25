@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 func editionText(ed api.NewsEdition) string {

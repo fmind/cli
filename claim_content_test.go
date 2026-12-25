@@ -21,7 +21,7 @@ func TestClaimContentLimits(t *testing.T) {
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-LIMITS",
 		Title:       "List commands apply bounded defaults and accept explicit limits",
-		Description: "The articles, search, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
+		Description: "The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
 		Tags:        []string{"cli", "content", "json"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -69,7 +69,7 @@ func TestClaimContentLimits(t *testing.T) {
 		unlock()
 
 		var articlesDefault, searchDefault, projDefault, newsDefault, newsSearchDefault int
-		c.Step("Verify default JSON object counts and metadata for articles, search, projects, and news", func() {
+		c.Step("Verify default JSON object counts and metadata for articles, projects, and news", func() {
 			decodeFieldLen := func(field string, args ...string) (shown, total int, truncated bool) {
 				res := runCLI(c, site.profileURL(), nil, args...)
 				if res.code != 0 || res.stderr != "" {
@@ -90,9 +90,9 @@ func TestClaimContentLimits(t *testing.T) {
 			if articlesDefault != 6 || total != 12 || !trunc {
 				c.Fatalf("articles defaults got shown=%d total=%d truncated=%v", articlesDefault, total, trunc)
 			}
-			searchDefault, total, trunc = decodeFieldLen("articles", "search", "agent", "--json")
+			searchDefault, total, trunc = decodeFieldLen("articles", "articles", "agent", "--json")
 			if searchDefault != 10 || total != 12 || !trunc {
-				c.Fatalf("search defaults got shown=%d total=%d truncated=%v", searchDefault, total, trunc)
+				c.Fatalf("filtered articles defaults got shown=%d total=%d truncated=%v", searchDefault, total, trunc)
 			}
 			newsDefault, total, trunc = decodeFieldLen("editions", "news", "--json")
 			if newsDefault != 1 || total != 12 || !trunc {
@@ -139,7 +139,7 @@ func TestClaimContentLimits(t *testing.T) {
 		})
 
 		c.Record("articles_default_limit", articlesDefault)
-		c.Record("search_default_limit", searchDefault)
+		c.Record("articles_filtered_default_limit", searchDefault)
 		c.Record("projects_default_limit_per_list", projDefault)
 		c.Record("news_default_editions", newsDefault)
 		c.Record("news_search_default_editions", newsSearchDefault)
@@ -153,25 +153,25 @@ func TestClaimContentSearch(t *testing.T) {
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-SEARCH",
 		Title:       "Article search matches terms and tags case-insensitively and rejects unknown tags",
-		Description: "fmind tags prints search --tag hints, fmind search requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
+		Description: "fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
 		Tags:        []string{"cli", "content"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
 
 		c.Step("List published tags and filter articles by multiple terms plus case-insensitive --tag", func() {
 			tagsOut := runCLI(c, site.profileURL(), nil, "--no-color", "tags")
-			if tagsOut.code != 0 || tagsOut.stderr != "" || !strings.Contains(tagsOut.stdout, "fmind search --tag LLM") {
+			if tagsOut.code != 0 || tagsOut.stderr != "" || !strings.Contains(tagsOut.stdout, "fmind articles --tag LLM") {
 				c.Fatalf("tags got %+v", tagsOut)
 			}
-			found := runCLI(c, site.profileURL(), nil, "--no-color", "search", "older", "llm", "--tag", "llm")
+			found := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "older", "llm", "--tag", "llm")
 			if found.code != 0 || found.stderr != "" || !strings.Contains(found.stdout, "Older") || strings.Contains(found.stdout, "Newer") {
-				c.Fatalf("search got %+v", found)
+				c.Fatalf("articles filter got %+v", found)
 			}
 		})
 
 		var badCode int
 		c.Step("Reject an unknown --tag with a one-line stderr error listing valid tags", func() {
-			bad := runCLI(c, site.profileURL(), nil, "--no-color", "search", "--tag", "UnknownTag")
+			bad := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "--tag", "UnknownTag")
 			badCode = bad.code
 			if bad.code != 1 || bad.stdout != "" || !strings.HasPrefix(bad.stderr, "fmind: ") || !strings.Contains(bad.stderr, "unknown tag 'UnknownTag'") || !strings.Contains(bad.stderr, "Agent, LLM") || len(strings.Split(strings.TrimSuffix(bad.stderr, "\n"), "\n")) != 1 {
 				c.Fatalf("unknown tag got %+v", bad)
@@ -187,7 +187,7 @@ func TestClaimContentRead(t *testing.T) {
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-READ",
 		Title:       "Article reading resolves unique partial slugs and fails cleanly on misses",
-		Description: "fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind search command on misses, and truncates long ambiguous slug lists.",
+		Description: "fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind articles command on misses, and truncates long ambiguous slug lists.",
 		Tags:        []string{"cli", "content"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -204,10 +204,10 @@ func TestClaimContentRead(t *testing.T) {
 		})
 
 		var missCode int
-		c.Step("Refuse a missing dash-prefixed slug with a shell-safe fmind search -- hint", func() {
+		c.Step("Refuse a missing dash-prefixed slug with a shell-safe fmind articles -- hint", func() {
 			miss := runCLI(c, site.profileURL(), nil, "read", "--", "--draft")
 			missCode = miss.code
-			if miss.code != 1 || miss.stdout != "" || !strings.HasPrefix(miss.stderr, "fmind: ") || !strings.Contains(miss.stderr, "fmind search -- --draft") || len(strings.Split(strings.TrimSuffix(miss.stderr, "\n"), "\n")) != 1 {
+			if miss.code != 1 || miss.stdout != "" || !strings.HasPrefix(miss.stderr, "fmind: ") || !strings.Contains(miss.stderr, "fmind articles -- --draft") || len(strings.Split(strings.TrimSuffix(miss.stderr, "\n"), "\n")) != 1 {
 				c.Fatalf("miss got %+v", miss)
 			}
 		})

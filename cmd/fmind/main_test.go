@@ -74,12 +74,12 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("--version = (%q, %q, %v), want 'fmind dev'", ver, verErr.String(), err)
 	}
 
-	stampedBin := buildTestBinary(t, "-ldflags", "-X main.version=v6.1.2")
+	stampedBin := buildTestBinary(t, "-ldflags", "-X main.version=v7.1.2")
 	stampCmd := exec.CommandContext(t.Context(), stampedBin, "--version")
 	stampCmd.Env = cleanBinEnv(t)
 	stampOut, err := stampCmd.Output()
-	if err != nil || strings.TrimSpace(string(stampOut)) != "fmind 6.1.2" {
-		t.Fatalf("stamped --version = (%q, %v), want 'fmind 6.1.2'", stampOut, err)
+	if err != nil || strings.TrimSpace(string(stampOut)) != "fmind 7.1.2" {
+		t.Fatalf("stamped --version = (%q, %v), want 'fmind 7.1.2'", stampOut, err)
 	}
 
 	helpCmd := exec.CommandContext(t.Context(), bin, "--help")

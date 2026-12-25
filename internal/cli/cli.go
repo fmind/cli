@@ -14,7 +14,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 const (
@@ -131,6 +131,7 @@ func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON boo
 			if len(n) == 1 {
 				valueFlags["-"+n] = true
 			} else {
+				valueFlags["-"+n] = true
 				valueFlags["--"+n] = true
 			}
 		}
@@ -158,21 +159,43 @@ func parseBoolToken(v string) (val, ok bool) {
 	}
 }
 
-func applyPrescanFlag(a string, seenJSON *bool) {
+func trimFlagPrefix(a string) (string, bool) {
+	if s, ok := strings.CutPrefix(a, "--"); ok && s != "" {
+		return s, true
+	}
+	if s, ok := strings.CutPrefix(a, "-"); ok && s != "" {
+		return s, true
+	}
+	return "", false
+}
+
+func applyPrescanFlag(body string, seenJSON *bool) {
 	switch {
-	case a == "--json":
+	case body == "json":
 		*seenJSON = true
-	case strings.HasPrefix(a, "--json="):
-		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
+	case strings.HasPrefix(body, "json="):
+		if b, ok := parseBoolToken(strings.TrimPrefix(body, "json=")); ok {
 			*seenJSON = b
 		}
 	}
+}
+
+func isVersionEnabled(body string) bool {
+	if body == "version" {
+		return true
+	}
+	if val, ok := strings.CutPrefix(body, "version="); ok {
+		b, valid := parseBoolToken(val)
+		return valid && b
+	}
+	return false
 }
 
 func prescanFlags(root *cli.Command, args []string) runFlags {
 	cur := root
 	valueFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
+	sawUnknownPositional := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -182,11 +205,14 @@ func prescanFlags(root *cli.Command, args []string) runFlags {
 			i++
 			continue
 		}
-		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			if cur == root && a == "--version" {
+		if body, isFlag := trimFlagPrefix(a); isFlag {
+			if cur == root && isVersionEnabled(body) {
 				return runFlags{asJSON: false}
 			}
-			applyPrescanFlag(a, &seenJSON)
+			applyPrescanFlag(body, &seenJSON)
+			continue
+		}
+		if sawUnknownPositional {
 			continue
 		}
 		if cur == root && (a == "completion" || a == "help") {
@@ -197,6 +223,10 @@ func prescanFlags(root *cli.Command, args []string) runFlags {
 			subVal, subJSON := commandFlagSpecs(cur)
 			maps.Copy(valueFlags, subVal)
 			hasJSON = hasJSON || subJSON
+			continue
+		}
+		if cur == root {
+			sawUnknownPositional = true
 		}
 	}
 	return runFlags{
@@ -234,11 +264,10 @@ func errorCodeFor(err error, exitCode int) (code, hint string) {
 // Run executes fmind with the supplied argv, streams, and version string,
 // returning a POSIX exit code (0 ok, 1 error, 2 usage, 130 SIGINT, 143 SIGTERM).
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
-	var unknownCmd string
 	var flags runFlags
 	env := &runEnv{stdout: stdout, stderr: stderr, version: version}
 
-	root := newRootCommand(env, &unknownCmd, &flags)
+	root := newRootCommand(env, &flags)
 	if len(args) > 1 {
 		flags = prescanFlags(root, args[1:])
 	}
@@ -248,9 +277,6 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	}
 	if errors.Is(err, errVersionPrinted) {
 		return exitOK
-	}
-	if err == nil && unknownCmd != "" {
-		err = cli.Exit(fmt.Errorf("unknown command: %s", unknownCmd), exitUsage)
 	}
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return exitOK
@@ -264,6 +290,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 			errCode, hint := errorCodeFor(err, code)
 			_ = writeJSONError(stderr, errCode, msg, hint)
 		} else {
+			if apiErr, ok := errors.AsType[*api.Error](err); ok && apiErr.Hint != "" {
+				msg += ". " + apiErr.Hint
+			}
 			writeErr(stderr, msg)
 		}
 	}

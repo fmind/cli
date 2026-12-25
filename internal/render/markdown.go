@@ -12,7 +12,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -31,21 +31,32 @@ var codeKeywords = map[string]bool{
 }
 
 func renderMarkdown(source string, opts Options) (string, error) {
+	scanBudget := api.MaxBytes
+	return renderMarkdownBudget(source, opts, api.MaxBytes, &scanBudget)
+}
+
+func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *int) (string, error) {
 	if opts.Width <= 0 {
 		opts.Width = 80
 	}
-	// Normalize CRLF pairs without touching bare CR so HasControlChars still catches spoofed carriage returns.
+	if budget < 0 {
+		budget = 0
+	}
+	// Reject raw control chars before normalizing CRLF so sequences like \r\r\n or code controls cannot slip through.
+	if api.HasControlChars(source) {
+		return "", &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	}
 	source = strings.ReplaceAll(source, "\r\n", "\n")
 	srcBytes := []byte(source)
 	doc := mdParser.Parser().Parse(text.NewReader(srcBytes))
-	if err := checkASTControls(doc, srcBytes); err != nil {
+	if err := checkASTControls(doc, srcBytes, scanBudget); err != nil {
 		return "", err
 	}
 	r := &mdRenderer{
 		src:     srcBytes,
 		colored: opts.Color,
 		width:   opts.Width,
-		budget:  api.MaxBytes,
+		budget:  budget,
 	}
 	r.renderBlocks(doc, "")
 	if r.overflow {
@@ -54,13 +65,41 @@ func renderMarkdown(source string, opts Options) (string, error) {
 	return strings.TrimRight(r.out.String(), "\n"), nil
 }
 
-// checkASTControls rejects deeply nested Markdown ASTs and HTML entities decoded into terminal
-// or bidi control characters in non-code nodes, while keeping code blocks and code spans literal.
-func checkASTControls(doc ast.Node, src []byte) error {
-	return checkNodeControls(doc, src, 0)
+// checkASTControls rejects deeply nested Markdown ASTs, excessive expanded link/text byte scans,
+// and HTML entities decoded into terminal, CR, or bidi control characters in non-code nodes.
+func checkASTControls(doc ast.Node, src []byte, remaining *int) error {
+	checker := &astChecker{src: src, remaining: remaining}
+	return checker.checkNode(doc, 0)
 }
 
-func checkNodeControls(n ast.Node, src []byte, depth int) error {
+type astChecker struct {
+	src       []byte
+	remaining *int
+}
+
+func (c *astChecker) checkBytes(b []byte) error {
+	*c.remaining -= len(b)
+	if *c.remaining < 0 {
+		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+	}
+	unescaped := html.UnescapeString(string(b))
+	if strings.ContainsRune(unescaped, '\r') || api.HasControlChars(unescaped) {
+		return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	}
+	return nil
+}
+
+func (c *astChecker) checkSegments(segs *text.Segments) error {
+	for i := range segs.Len() {
+		seg := segs.At(i)
+		if err := c.checkBytes(seg.Value(c.src)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *astChecker) checkNode(n ast.Node, depth int) error {
 	if depth > api.MaxDepth {
 		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the article Markdown nested over %d levels", api.MaxDepth)}
 	}
@@ -68,48 +107,42 @@ func checkNodeControls(n ast.Node, src []byte, depth int) error {
 	case *ast.FencedCodeBlock, *ast.CodeBlock, *ast.CodeSpan:
 		return nil
 	}
-	if nodeHasControls(n, src) {
-		return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	if err := c.checkNodeControls(n); err != nil {
+		return err
 	}
-	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-		if err := checkNodeControls(c, src, depth+1); err != nil {
+	for ch := n.FirstChild(); ch != nil; ch = ch.NextSibling() {
+		if err := c.checkNode(ch, depth+1); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func nodeHasControls(n ast.Node, src []byte) bool {
+func (c *astChecker) checkNodeControls(n ast.Node) error {
 	switch node := n.(type) {
 	case *ast.Text:
-		return bytesHaveEntityControls(node.Segment.Value(src))
+		return c.checkBytes(node.Segment.Value(c.src))
 	case *ast.String:
-		return bytesHaveEntityControls(node.Value)
+		return c.checkBytes(node.Value)
 	case *ast.Link:
-		return bytesHaveEntityControls(node.Destination) || bytesHaveEntityControls(node.Title)
-	case *ast.Image:
-		return bytesHaveEntityControls(node.Destination) || bytesHaveEntityControls(node.Title)
-	case *ast.RawHTML:
-		return segmentsHaveEntityControls(node.Segments, src)
-	case *ast.HTMLBlock:
-		return segmentsHaveEntityControls(node.Lines(), src)
-	default:
-		return false
-	}
-}
-
-func bytesHaveEntityControls(b []byte) bool {
-	return api.HasControlChars(html.UnescapeString(string(b)))
-}
-
-func segmentsHaveEntityControls(segs *text.Segments, src []byte) bool {
-	for i := range segs.Len() {
-		seg := segs.At(i)
-		if bytesHaveEntityControls(seg.Value(src)) {
-			return true
+		if err := c.checkBytes(node.Destination); err != nil {
+			return err
 		}
+		return c.checkBytes(node.Title)
+	case *ast.AutoLink:
+		return c.checkBytes(node.URL(c.src))
+	case *ast.Image:
+		if err := c.checkBytes(node.Destination); err != nil {
+			return err
+		}
+		return c.checkBytes(node.Title)
+	case *ast.RawHTML:
+		return c.checkSegments(node.Segments)
+	case *ast.HTMLBlock:
+		return c.checkSegments(node.Lines())
+	default:
+		return nil
 	}
-	return false
 }
 
 type mdRenderer struct {

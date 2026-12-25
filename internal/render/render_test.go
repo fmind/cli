@@ -7,8 +7,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/fmind/cli/v6/internal/api"
-	"github.com/fmind/cli/v6/internal/render"
+	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v7/internal/render"
 )
 
 func sampleProfile() *api.Profile {
@@ -226,11 +226,7 @@ func TestColoredMarkdownWordWrap(t *testing.T) {
 		}
 		active := false
 		for _, tok := range sgrRe.FindAllString(line, -1) {
-			if tok == "\x1b[0m" {
-				active = false
-			} else {
-				active = true
-			}
+			active = tok != "\x1b[m" && tok != "\x1b[0m"
 		}
 		if active {
 			t.Errorf("line %d left ANSI SGR open: %q", i, line)
@@ -341,7 +337,7 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.Community(doc, opts); !strings.Contains(out, "Example Foundation") {
 		t.Fatalf("Community = %q", out)
 	}
-	if out := render.Projects(api.ProjectsPayload{OpenSource: doc.OpenSource, YoutubeSeries: doc.YoutubeSeries}, opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") {
+	if out := render.Projects(api.ProjectsPayload{OpenSource: doc.OpenSource, YoutubeSeries: doc.YoutubeSeries}, "1/1 open source · 1/1 video series", opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") || !strings.HasSuffix(out, "1/1 open source · 1/1 video series") {
 		t.Fatalf("Projects = %q", out)
 	}
 	if out := render.Tags(doc, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
@@ -383,7 +379,7 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.Skills(empty, opts); out != "no expertise published" {
 		t.Fatalf("empty Skills = %q", out)
 	}
-	if out := render.Projects(api.ProjectsPayload{}, opts); out != "no project published" {
+	if out := render.Projects(api.ProjectsPayload{}, "", opts); out != "no project published" {
 		t.Fatalf("empty Projects = %q", out)
 	}
 	if got := render.Dim("hint", true); got != "\x1b[2mhint\x1b[0m" {
@@ -496,7 +492,7 @@ func TestCRLFHardBreakGFMAndDepthGuard(t *testing.T) {
 	for i, line := range hbLines {
 		active := false
 		for _, tok := range sgrRe.FindAllString(line, -1) {
-			active = tok != "\x1b[0m"
+			active = tok != "\x1b[m" && tok != "\x1b[0m"
 		}
 		if active {
 			t.Errorf("hard break line %d left ANSI SGR open: %q", i, line)
@@ -539,4 +535,99 @@ func TestCRLFHardBreakGFMAndDepthGuard(t *testing.T) {
 	if _, err := render.ArticleBody(codeThenDeep, render.Options{Color: false, Width: 80}); err == nil || !strings.Contains(err.Error(), "nested over") {
 		t.Fatalf("code spans + deep Markdown bypassed depth guard: err=%v", err)
 	}
+}
+
+func TestMarkdownControlAndBudgetHardening(t *testing.T) {
+	t.Parallel()
+
+	// Raw terminal controls must fail closed everywhere, including code spans, code blocks, autolinks, and \r\r\n.
+	rawBad := []string{
+		"`\x1b]52;c;bad\x07`",
+		"    \x1b]52;c;bad\x07\n",
+		"```\n\x1b]52;c;bad\x07\n```\n",
+		"<https://example.test/\u202e>",
+		"line\r\r\nnext",
+		"# A&#13;&#10;B\n",
+		"body &#13; text\n",
+	}
+	for _, colored := range []bool{false, true} {
+		for _, src := range rawBad {
+			if out, err := render.ArticleBody(src, render.Options{Color: colored, Width: 80}); err == nil {
+				t.Errorf("ArticleBody(color=%v, %q) succeeded with %q, want control-char rejection", colored, src, out)
+			}
+		}
+	}
+
+	// Link-reference amplification must fail closed at api.MaxBytes inside checkASTControls.
+	refDef := "[a]: https://example.test/" + strings.Repeat("x", 64*1024) + "\n\n"
+	bomb := refDef + strings.Repeat("[a] ", 140)
+	if _, err := render.ArticleBody(bomb, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("link-ref amplification bomb got err=%v, want exceeded error", err)
+	}
+
+	// render.About must enforce one cumulative api.MaxBytes budget across biography paragraphs.
+	para := strings.Repeat("a", 1024*1024)
+	bio := make([]string, 9)
+	for i := range bio {
+		bio[i] = para
+	}
+	if _, err := render.About(&api.Profile{Biography: bio}, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("About cumulative budget got err=%v, want exceeded error", err)
+	}
+
+	// render.About must also share the AST scan budget across paragraphs holding unrendered image destinations.
+	imgPara := "[a]: https://example.test/" + strings.Repeat("x", 50*1024) + "\n\n" + strings.Repeat("![a]", 90)
+	imgBio := []string{imgPara, imgPara}
+	if _, err := render.About(&api.Profile{Biography: imgBio}, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("About cumulative AST scan budget got err=%v, want exceeded error", err)
+	}
+}
+
+func FuzzArticleBody(f *testing.F) {
+	for _, seed := range []struct {
+		src   string
+		width int
+	}{
+		{"# Heading\n\nSome **bold** and *italic* with `code`.\n", 80},
+		{"> Quoted **line one  \n> line two**\n", 32},
+		{"```go\nfunc main() { return }\n```\n", 60},
+		{"[docs](https://example.test/docs) and <https://example.test/auto>\n", 40},
+		{"- [x] Done\n- [ ] ~~Old~~ new\n", 28},
+		{"| A | B |\n| --- | --- |\n| 1 | 2 |\n", 40},
+		{"# A&#13;&#10;B\n", 80},
+		{"body &#x202e; &rlm; &amp; end\n", 80},
+		{"`\x1b]52;c;bad\x07`", 80},
+		{"line\r\r\nnext", 80},
+	} {
+		f.Add(seed.src, seed.width)
+	}
+	f.Fuzz(func(t *testing.T, src string, width int) {
+		width = 10 + (width%111+111)%111
+		plain1, err1 := render.ArticleBody(src, render.Options{Color: false, Width: width})
+		plain2, err2 := render.ArticleBody(src, render.Options{Color: false, Width: width})
+		if (err1 != nil) != (err2 != nil) || plain1 != plain2 {
+			t.Fatalf("plain Markdown not deterministic: err=(%v,%v)", err1, err2)
+		}
+		if err1 == nil {
+			if len(plain1) > api.MaxBytes {
+				t.Fatalf("plain Markdown exceeded MaxBytes: %d", len(plain1))
+			}
+			if strings.ContainsRune(plain1, '\x1b') {
+				t.Fatalf("plain Markdown leaked ESC sequence: %q", plain1)
+			}
+			if api.HasControlChars(plain1) {
+				t.Fatalf("plain Markdown leaked control char: %q", plain1)
+			}
+		}
+
+		colored, errC := render.ArticleBody(src, render.Options{Color: true, Width: width})
+		if errC == nil {
+			if len(colored) > api.MaxBytes {
+				t.Fatalf("colored Markdown exceeded MaxBytes: %d", len(colored))
+			}
+			if _, err := render.Finalize(colored); err != nil {
+				t.Fatalf("colored Markdown failed Finalize: %v (%q)", err, colored)
+			}
+		}
+	})
 }

@@ -7,21 +7,24 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v6/internal/api"
+	"github.com/fmind/cli/v7/internal/api"
 )
 
 const errRemoteRead = "could not read the remote MCP server; check your connection and FMIND_PROFILE_URL"
 
 type boundedRoundTripper struct {
-	base    http.RoundTripper
-	timeout time.Duration
-	version string
+	base     http.RoundTripper
+	timeout  time.Duration
+	version  string
+	timedOut atomic.Bool
 }
 
 func syntheticResponse(req *http.Request, status int) *http.Response {
@@ -80,6 +83,7 @@ func (rt *boundedRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 			return nil, req.Context().Err()
 		}
 		if api.IsTimeout(ctx, err) {
+			rt.timedOut.Store(true)
 			return syntheticResponse(req, http.StatusGatewayTimeout), nil
 		}
 		return syntheticResponse(req, http.StatusBadGateway), nil
@@ -116,6 +120,16 @@ func (rt *boundedRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 	return resp, nil
 }
 
+func (rt *boundedRoundTripper) CloseIdleConnections() {
+	if ci, ok := rt.base.(interface{ CloseIdleConnections() }); ok {
+		ci.CloseIdleConnections()
+	}
+}
+
+func (rt *boundedRoundTripper) timedOutError() bool {
+	return rt.timedOut.Load()
+}
+
 // NewHTTPClient returns the bounded, proxy-aware, IP-pinned, cookie-free HTTP client for MCP forwarding.
 func NewHTTPClient(timeout time.Duration, version string, allowLoopback bool) *http.Client {
 	if timeout <= 0 {
@@ -127,7 +141,6 @@ func NewHTTPClient(timeout time.Duration, version string, allowLoopback bool) *h
 			timeout: timeout,
 			version: version,
 		},
-		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if err := api.CheckRedirect(req, via); err != nil {
 				return err
@@ -355,19 +368,20 @@ func extractCallToolParams(raw mcp.Params) (*mcp.CallToolParams, error) {
 	}
 }
 
-// Serve connects to the remote /mcp endpoint and bridges it over transport (defaulting to stdio).
-func Serve(ctx context.Context, version string, timeout time.Duration, transport mcp.Transport) error {
+// Serve connects to the remote /mcp endpoint on profileURL's origin and bridges it over transport (defaulting to stdio).
+func Serve(ctx context.Context, profileURL, version string, timeout time.Duration, transport mcp.Transport) error {
 	if timeout <= 0 {
 		timeout = api.Timeout
 	}
-	endpoint, err := api.OriginURL("/mcp")
+	u, err := api.ValidateHTTPURL(profileURL)
 	if err != nil {
 		return err
 	}
-	u, err := api.ValidateHTTPURL(endpoint)
-	if err != nil {
-		return err
-	}
+	endpoint := (&url.URL{
+		Scheme: u.Scheme,
+		Host:   u.Host,
+		Path:   "/mcp",
+	}).String()
 	if transport == nil {
 		transport = &mcp.StdioTransport{}
 	}
@@ -375,15 +389,22 @@ func Serve(ctx context.Context, version string, timeout time.Duration, transport
 	connectCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	httpClient := NewHTTPClient(timeout, version, api.IsLoopbackHost(u.Hostname()))
+	defer httpClient.CloseIdleConnections()
+
 	client := NewClient(version)
 	remote, err := client.Connect(connectCtx, &mcp.StreamableClientTransport{
 		Endpoint:             endpoint,
-		HTTPClient:           NewHTTPClient(timeout, version, api.IsLoopbackHost(u.Hostname())),
+		HTTPClient:           httpClient,
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
 	}, nil)
 	if err != nil {
-		if api.IsTimeout(connectCtx, err) {
+		timedOut := false
+		if rt, ok := httpClient.Transport.(interface{ timedOutError() bool }); ok {
+			timedOut = rt.timedOutError()
+		}
+		if api.IsTimeout(connectCtx, err) || timedOut {
 			return &api.Error{Code: "timeout", Msg: "connecting to the remote MCP server timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
 		}
 		return &api.Error{Code: "runtime_error", Msg: "could not connect to the remote MCP server; check your connection and FMIND_PROFILE_URL"}

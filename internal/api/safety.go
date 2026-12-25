@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,6 +41,7 @@ var nonGlobalPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("255.255.255.255/32"),
 	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("::ffff:0:0:0/96"),
 	netip.MustParsePrefix("100::/64"),
 	netip.MustParsePrefix("2001::/23"),
 	netip.MustParsePrefix("2001:db8::/32"),
@@ -241,20 +241,17 @@ func ValidateHTTPURL(raw string) (*url.URL, error) {
 			return nil, invalid
 		}
 	}
+	if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
+		if !IsLoopbackHost(u.Hostname()) && IsBlockedIP(addr) {
+			return nil, &Error{Code: "runtime_error", Msg: "refusing connection to a non-public IP address"}
+		}
+	}
 	return u, nil
 }
 
-// ProfileURL returns the configured profile endpoint read at call time.
-func ProfileURL() string {
-	if v, ok := os.LookupEnv("FMIND_PROFILE_URL"); ok {
-		return v
-	}
-	return DefaultProfileURL
-}
-
-// OriginURL resolves path on the configured FMIND_PROFILE_URL origin.
-func OriginURL(path string) (string, error) {
-	u, err := ValidateHTTPURL(ProfileURL())
+// OriginURL resolves path on the validated profileURL origin.
+func OriginURL(profileURL, path string) (string, error) {
+	u, err := ValidateHTTPURL(profileURL)
 	if err != nil {
 		return "", err
 	}
@@ -266,9 +263,9 @@ func OriginURL(path string) (string, error) {
 }
 
 // ArticleURL returns the Markdown source URL for a validated article slug.
-func ArticleURL(slug string) (string, error) {
+func ArticleURL(profileURL, slug string) (string, error) {
 	if !SlugPattern.MatchString(slug) {
 		return "", &Error{Msg: fmt.Sprintf("not an article slug: %q", slug)}
 	}
-	return OriginURL("/articles/" + slug + ".md")
+	return OriginURL(profileURL, "/articles/"+slug+".md")
 }

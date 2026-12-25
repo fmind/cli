@@ -515,7 +515,7 @@ func ParseMarkdown(payload []byte) (string, error) {
 
 // LoadProfile fetches and validates the live portfolio document.
 func (c *Client) LoadProfile(ctx context.Context) (*Profile, error) {
-	data, err := c.Download(ctx, ProfileURL(), "application/json")
+	data, err := c.Download(ctx, c.profileURL, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +524,7 @@ func (c *Client) LoadProfile(ctx context.Context) (*Profile, error) {
 
 // LoadNews fetches and validates the live daily news archive.
 func (c *Client) LoadNews(ctx context.Context) (*NewsArchive, error) {
-	u, err := OriginURL(NewsPath)
+	u, err := OriginURL(c.profileURL, NewsPath)
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +537,7 @@ func (c *Client) LoadNews(ctx context.Context) (*NewsArchive, error) {
 
 // LoadArticle fetches and validates one published article's Markdown source.
 func (c *Client) LoadArticle(ctx context.Context, slug string) (string, error) {
-	u, err := ArticleURL(slug)
+	u, err := ArticleURL(c.profileURL, slug)
 	if err != nil {
 		return "", err
 	}

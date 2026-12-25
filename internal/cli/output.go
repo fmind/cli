@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/fmind/cli/v6/internal/api"
-	"github.com/fmind/cli/v6/internal/render"
+	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v7/internal/render"
 )
 
 type errorEnvelope struct {

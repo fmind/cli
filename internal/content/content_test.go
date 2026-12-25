@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/fmind/cli/v6/internal/api"
-	"github.com/fmind/cli/v6/internal/content"
+	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v7/internal/content"
 )
 
 func TestLatestAndSearchArticles(t *testing.T) {
