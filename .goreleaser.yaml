@@ -48,6 +48,14 @@ archives:
           group: root
           mode: 0o644
           mtime: "{{ .CommitDate }}"
+      - src: tmp/completions/*
+        dst: completions
+        strip_parent: true
+        info:
+          owner: root
+          group: root
+          mode: 0o644
+          mtime: "{{ .CommitDate }}"
 checksum:
   name_template: checksums.txt
 nfpms:
@@ -60,7 +68,7 @@ nfpms:
       - rpm
     maintainer: "Médéric Hurier (Fmind) <github@fmind.dev>"
     homepage: "https://www.fmind.dev/"
-    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    description: "Read Médéric Hurier's portfolio and daily tech news, or bridge its MCP server"
     license: MIT
     mtime: "{{ .CommitDate }}"
     contents:
@@ -111,12 +119,16 @@ homebrew_casks:
   - name: fmind
     binaries:
       - fmind
+    completions:
+      bash: completions/fmind.bash
+      zsh: completions/fmind.zsh
+      fish: completions/fmind.fish
     repository:
       owner: fmind
       name: homebrew-tap
     directory: Casks
     homepage: "https://www.fmind.dev/"
-    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    description: "Read Médéric Hurier's portfolio and daily tech news, or bridge its MCP server"
     license: MIT
     skip_upload: true
 scoops:
@@ -126,6 +138,6 @@ scoops:
       name: scoop-bucket
     directory: bucket
     homepage: "https://www.fmind.dev/"
-    description: "Read Médéric Hurier's portfolio and daily tech news from the terminal"
+    description: "Read Médéric Hurier's portfolio and daily tech news, or bridge its MCP server"
     license: MIT
     skip_upload: true
