@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,7 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 const errRemoteRead = "could not read the remote MCP server; check your connection and FMIND_PROFILE_URL"
@@ -257,7 +256,6 @@ func forwardRequest(ctx context.Context, remote *mcp.ClientSession, caps *mcp.Se
 		}
 		return true, nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: errRemoteRead}
 	}
-	stripCacheHints(res)
 	return true, res, nil
 }
 
@@ -346,6 +344,7 @@ func forwardPrompts(ctx context.Context, remote *mcp.ClientSession, caps *mcp.Se
 
 func extractCallToolParams(raw mcp.Params) (*mcp.CallToolParams, error) {
 	switch p := raw.(type) {
+	// Do not copy caller _meta verbatim: 2026-07-28 protocol metadata breaks legacy 2025-11-25 upstreams.
 	case *mcp.CallToolParamsRaw:
 		if p == nil {
 			return &mcp.CallToolParams{}, nil
@@ -377,11 +376,10 @@ func Serve(ctx context.Context, profileURL, version string, timeout time.Duratio
 	if err != nil {
 		return err
 	}
-	endpoint := (&url.URL{
-		Scheme: u.Scheme,
-		Host:   u.Host,
-		Path:   "/mcp",
-	}).String()
+	endpoint, err := api.OriginURL(profileURL, "/mcp")
+	if err != nil {
+		return err
+	}
 	if transport == nil {
 		transport = &mcp.StdioTransport{}
 	}

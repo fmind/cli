@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/fmind/cli/v7/internal/cli"
+	"github.com/fmind/cli/v8/internal/cli"
 )
 
 const fallbackVersion = "dev"

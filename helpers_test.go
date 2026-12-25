@@ -152,6 +152,7 @@ type siteFixture struct {
 	rawOverrides           map[string][]byte
 	contentLengthOverrides map[string]int64
 	redirects              map[string]string
+	newsArticles           map[string]string
 }
 
 func (s *siteFixture) profileURL() string {
@@ -169,12 +170,13 @@ func newSiteFixture(c *claims.C) *siteFixture {
 		profile:                defaultProfile(),
 		news:                   defaultNews(),
 		articles:               map[string]string{"newer": "# Newer\n\n> A summary.\n\nThe body of the article.\n"},
+		newsArticles:           map[string]string{"2024-08-16": "# News: August 16, 2024\n\nDigest body for August 16.\n"},
 		statusOverrides:        make(map[string]int),
 		rawOverrides:           make(map[string][]byte),
 		contentLengthOverrides: make(map[string]int64),
 		redirects:              make(map[string]string),
 	}
-	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if loc, ok := s.redirects[r.URL.Path]; ok {
@@ -221,11 +223,30 @@ func newSiteFixture(c *claims.C) *siteFixture {
 			}
 			w.Header().Set("Content-Type", "text/markdown")
 			_, _ = w.Write([]byte(body))
+		case strings.HasPrefix(r.URL.Path, "/news/") && strings.HasSuffix(r.URL.Path, ".md"):
+			slug := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/news/"), ".md")
+			body, ok := s.newsArticles[slug]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/markdown")
+			_, _ = w.Write([]byte(body))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	s.baseURL = s.server.URL
+	s.baseURL = "http://" + s.server.Listener.Addr().String()
+	if eds, ok := s.news["editions"].([]any); ok {
+		for _, entry := range eds {
+			if ed, ok := entry.(map[string]any); ok {
+				if slug, ok := ed["slug"].(string); ok {
+					ed["markdown_url"] = s.baseURL + "/news/" + slug + ".md"
+				}
+			}
+		}
+	}
+	s.server.Start()
 	c.Cleanup(s.server.Close)
 	return s
 }
@@ -317,35 +338,43 @@ func defaultProfile() map[string]any {
 }
 
 func defaultNews() map[string]any {
-	item := func(title, domain, desc string) map[string]any {
+	item := func(title, domain, desc, medium string, cats ...string) map[string]any {
+		rawCats := make([]any, len(cats))
+		for i, c := range cats {
+			rawCats[i] = c
+		}
 		return map[string]any{
 			"title":       title,
 			"url":         "https://" + domain + "/" + strings.ToLower(title),
 			"domain":      domain,
 			"description": desc,
+			"medium":      medium,
+			"categories":  rawCats,
 		}
 	}
-	edition := func(slug, title string, items []any) map[string]any {
+	edition := func(slug, title, topic, desc string, items []any) map[string]any {
 		return map[string]any{
-			"slug":  slug,
-			"date":  slug[:10],
-			"title": title,
-			"url":   "https://example.test/news/" + slug + "/",
-			"items": items,
+			"slug":        slug,
+			"date":        slug[:10],
+			"title":       title,
+			"topic":       topic,
+			"description": desc,
+			"url":         "https://example.test/news/" + slug + "/",
+			"items":       items,
 		}
 	}
 	return map[string]any{
 		"url": "https://example.test/news/",
 		"editions": []any{
-			edition("2024-08-16", "August 16, 2024", []any{
-				item("Agents", "agents.example", "Agent sandboxing release."),
-				item("Python", "python.example", "Interpreter release."),
+			edition("2024-08-16", "August 16, 2024", "", "Daily briefing.", []any{
+				item("Agents", "agents.example", "Agent sandboxing release.", "article", "agents", "security"),
+				item("Python", "python.example", "Interpreter release.", "code", "python"),
 			}),
-			edition("2024-08-15-summit", "Summit: August 15, 2024", []any{
-				item("Keynote", "summit.example", "Agent platform keynote."),
+			edition("2024-08-15-summit", "Summit: August 15, 2024", "Summit", "Summit briefing.", []any{
+				item("Keynote", "summit.example", "Agent platform keynote.", "video", "agents"),
 			}),
-			edition("2024-07-01", "July 1, 2024", []any{
-				item("Security", "security.example", "Supply chain advisory."),
+			edition("2024-07-01", "July 1, 2024", "", "Security briefing.", []any{
+				item("Security", "security.example", "Supply chain advisory.", "article", "security"),
 			}),
 		},
 	}

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 func trimNewlines(s string) string {
@@ -94,8 +94,9 @@ func Whoami(doc *api.Profile, opts Options) string {
 
 // About renders biography paragraphs through the safe Markdown renderer within shared output and scan budgets.
 func About(doc *api.Profile, opts Options) (string, error) {
-	remaining := api.MaxBytes
-	scanRemaining := api.MaxBytes
+	limit := effectiveMaxBytes(opts.MaxBytes)
+	remaining := limit
+	scanRemaining := limit
 	blocks := make([]string, 0, len(doc.Biography))
 	for _, p := range doc.Biography {
 		rendered, err := renderMarkdownBudget(p, opts, remaining, &scanRemaining)
@@ -104,7 +105,7 @@ func About(doc *api.Profile, opts Options) (string, error) {
 		}
 		block := entry(rendered)
 		if len(block) > remaining {
-			return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+			return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", limit)}
 		}
 		remaining -= len(block)
 		blocks = append(blocks, block)
@@ -182,8 +183,28 @@ func Certifications(doc *api.Profile, opts Options) string {
 	return trimNewlines(strings.Join(blocks, ""))
 }
 
-// Projects renders open-source repositories and video series with an optional summary footer.
-func Projects(doc api.ProjectsPayload, footer string, opts Options) string {
+// Profile renders the identity card with a compact summary of published sections.
+func Profile(doc *api.Profile, opts Options) string {
+	summary := []string{
+		fmt.Sprintf("%d biography paragraphs", len(doc.Biography)),
+		fmt.Sprintf("%d expertise areas", len(doc.Expertise)),
+		fmt.Sprintf("%d experiences", len(doc.Experience)),
+		fmt.Sprintf("%d certifications", len(doc.Certifications)),
+		fmt.Sprintf("%d specializations", len(doc.Specializations)),
+		fmt.Sprintf("%d community roles", len(doc.Leadership)),
+		fmt.Sprintf("%d papers", len(doc.Papers)),
+		fmt.Sprintf("%d open-source projects", len(doc.OpenSource)),
+		fmt.Sprintf("%d video series", len(doc.YoutubeSeries)),
+		fmt.Sprintf("%d interactive sites", len(doc.SitePages)),
+		fmt.Sprintf("%d articles", len(doc.Articles)),
+		fmt.Sprintf("%d tags", len(doc.Tags)),
+		fmt.Sprintf("%d services", len(doc.Services)),
+	}
+	return Whoami(doc, opts) + "\n\n" + accent("SECTIONS", opts.Color) + "\n" + strings.Join(summary, "\n") + "\n\n" + Dim("fmind profile --json prints the full document.", opts.Color)
+}
+
+// Projects renders open-source repositories and video series.
+func Projects(doc *api.Profile, opts Options) string {
 	var blocks []string
 	for _, proj := range doc.OpenSource {
 		lines := []string{
@@ -206,13 +227,7 @@ func Projects(doc api.ProjectsPayload, footer string, opts Options) string {
 			Link(video.URL, opts.Color),
 		))
 	}
-	if len(blocks) == 0 {
-		return "no project published"
-	}
-	if footer != "" {
-		return strings.Join(blocks, "") + footer
-	}
-	return trimNewlines(strings.Join(blocks, ""))
+	return listing(blocks, "no project published")
 }
 
 // Articles renders article entries with shell-safe `fmind read` hints.
@@ -237,19 +252,8 @@ func Articles(posts []api.Article, footer, footerURL string, opts Options) strin
 	return trimNewlines(out)
 }
 
-// Tags renders published article tags with single-pass case-insensitive counts.
-func Tags(doc *api.Profile, opts Options) string {
-	counts := make(map[string]int, len(doc.Tags))
-	for _, post := range doc.Articles {
-		seen := make(map[string]bool, len(post.Tags))
-		for _, t := range post.Tags {
-			low := strings.ToLower(t)
-			if !seen[low] {
-				seen[low] = true
-				counts[low]++
-			}
-		}
-	}
+// Tags renders published article tags using precomputed case-insensitive article counts.
+func Tags(doc *api.Profile, counts map[string]int, opts Options) string {
 	blocks := make([]string, 0, len(doc.Tags))
 	for _, tag := range doc.Tags {
 		count := counts[strings.ToLower(tag.Name)]
@@ -263,20 +267,40 @@ func Tags(doc *api.Profile, opts Options) string {
 	return listing(blocks, "no tag published")
 }
 
-// News renders daily news editions with curated links.
+func formatNewsItemMeta(item api.NewsItem, colored bool) string {
+	var parts []string
+	if item.Medium != "" {
+		parts = append(parts, accent("["+item.Medium+"]", colored))
+	}
+	if len(item.Categories) > 0 {
+		parts = append(parts, strings.Join(item.Categories, "  "))
+	}
+	return strings.Join(parts, "  ")
+}
+
+// News renders daily news editions with curated links, optional metadata, and read hints.
 func News(editions []api.NewsEdition, footer, footerURL string, opts Options) string {
 	if len(editions) == 0 {
 		return "no news edition matches"
 	}
 	var blocks []string
 	for _, ed := range editions {
-		blocks = append(blocks, entry(accent(ed.Title, opts.Color), Link(ed.URL, opts.Color)))
+		head := []string{accent(ed.Title, opts.Color)}
+		if ed.Description != "" {
+			head = append(head, ed.Description)
+		}
+		head = append(head, Link(ed.URL, opts.Color))
+		if ed.Slug != "" {
+			head = append(head, "fmind news read "+bold(ShellArg(ed.Slug, true), opts.Color))
+		}
+		blocks = append(blocks, entry(head...))
 		for _, item := range ed.Items {
-			blocks = append(blocks, entry(
-				bold(item.Title, opts.Color),
-				item.Description,
-				Link(item.URL, opts.Color),
-			))
+			lines := []string{bold(item.Title, opts.Color)}
+			if meta := formatNewsItemMeta(item, opts.Color); meta != "" {
+				lines = append(lines, meta)
+			}
+			lines = append(lines, item.Description, Link(item.URL, opts.Color))
+			blocks = append(blocks, entry(lines...))
 		}
 	}
 	out := strings.Join(blocks, "")

@@ -14,7 +14,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 const (
@@ -29,8 +29,7 @@ var (
 	// ErrSIGINT signals exit code 130 when interrupted by os.Interrupt.
 	ErrSIGINT = errors.New("interrupted by SIGINT")
 	// ErrSIGTERM signals exit code 143 when terminated by SIGTERM.
-	ErrSIGTERM        = errors.New("terminated by SIGTERM")
-	errVersionPrinted = errors.New("version printed")
+	ErrSIGTERM = errors.New("terminated by SIGTERM")
 )
 
 type runEnv struct {
@@ -40,7 +39,8 @@ type runEnv struct {
 }
 
 type runFlags struct {
-	asJSON bool
+	asJSON       bool
+	newsDashDash bool
 }
 
 func signalExitCode(ctx context.Context) (int, bool) {
@@ -180,25 +180,41 @@ func applyPrescanFlag(body string, seenJSON *bool) {
 	}
 }
 
-func isVersionEnabled(body string) bool {
+func parseVersionFlag(body string) (val, ok bool) {
 	if body == "version" {
-		return true
+		return true, true
 	}
-	if val, ok := strings.CutPrefix(body, "version="); ok {
-		b, valid := parseBoolToken(val)
-		return valid && b
+	if raw, hasEq := strings.CutPrefix(body, "version="); hasEq {
+		return parseBoolToken(raw)
 	}
-	return false
+	return false, false
+}
+
+func isRootNonJSONArg(cur, root *cli.Command, arg string) bool {
+	return cur == root && (arg == "completion" || arg == "help" || arg == "h")
+}
+
+func applyPrescanRootOrJSON(atRoot bool, body string, seenVersion, seenJSON *bool) {
+	if atRoot {
+		if v, ok := parseVersionFlag(body); ok {
+			*seenVersion = v
+			return
+		}
+	}
+	applyPrescanFlag(body, seenJSON)
 }
 
 func prescanFlags(root *cli.Command, args []string) runFlags {
 	cur := root
 	valueFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
+	seenVersion := false
 	sawUnknownPositional := false
+	newsDashDash := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
+			newsDashDash = cur.Name == "news" && !sawUnknownPositional
 			break
 		}
 		if valueFlags[a] {
@@ -206,45 +222,27 @@ func prescanFlags(root *cli.Command, args []string) runFlags {
 			continue
 		}
 		if body, isFlag := trimFlagPrefix(a); isFlag {
-			if cur == root && isVersionEnabled(body) {
-				return runFlags{asJSON: false}
-			}
-			applyPrescanFlag(body, &seenJSON)
+			applyPrescanRootOrJSON(cur == root, body, &seenVersion, &seenJSON)
 			continue
 		}
 		if sawUnknownPositional {
 			continue
 		}
-		if cur == root && (a == "completion" || a == "help") {
+		if isRootNonJSONArg(cur, root, a) {
 			return runFlags{asJSON: false}
 		}
 		if sub := findSubcommand(cur, a); sub != nil {
 			cur = sub
 			subVal, subJSON := commandFlagSpecs(cur)
 			maps.Copy(valueFlags, subVal)
-			hasJSON = hasJSON || subJSON
+			hasJSON = subJSON
 			continue
 		}
-		if cur == root {
-			sawUnknownPositional = true
-		}
+		sawUnknownPositional = true
 	}
 	return runFlags{
-		asJSON: cur.Name != "mcp" && hasJSON && seenJSON,
-	}
-}
-
-func attachFlagCapture(cmd *cli.Command, capture func(*cli.Command)) {
-	prevBefore := cmd.Before
-	cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
-		capture(c)
-		if prevBefore != nil {
-			return prevBefore(ctx, c)
-		}
-		return ctx, nil
-	}
-	for _, sub := range cmd.Commands {
-		attachFlagCapture(sub, capture)
+		asJSON:       !seenVersion && hasJSON && seenJSON,
+		newsDashDash: newsDashDash,
 	}
 }
 
@@ -267,16 +265,18 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	var flags runFlags
 	env := &runEnv{stdout: stdout, stderr: stderr, version: version}
 
-	root := newRootCommand(env, &flags)
+	root := newRootCommand(env)
 	if len(args) > 1 {
 		flags = prescanFlags(root, args[1:])
+	}
+	if flags.newsDashDash {
+		if newsCmd := findSubcommand(root, "news"); newsCmd != nil {
+			newsCmd.Commands = nil
+		}
 	}
 	err := root.Run(ctx, args)
 	if code, ok := signalExitCode(ctx); ok {
 		return code
-	}
-	if errors.Is(err, errVersionPrinted) {
-		return exitOK
 	}
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return exitOK

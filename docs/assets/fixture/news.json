@@ -1,0 +1,47 @@
+{
+  "url": "https://example.test/news/",
+  "editions": [
+    {
+      "slug": "2026-09-20",
+      "date": "2026-09-20",
+      "title": "September 20, 2026",
+      "topic": "",
+      "description": "3 curated links on AI agents, security, and Go engineering.",
+      "url": "https://example.test/news/2026-09-20/",
+      "items": [
+        {
+          "title": "Deterministic Guardrails for Tool-Using Agents",
+          "url": "https://agents.example.test/guardrails",
+          "domain": "agents.example.test",
+          "description": "Practical boundary checks for sandboxing local CLI and MCP tool calls.",
+          "medium": "article",
+          "categories": [
+            "agents",
+            "security"
+          ]
+        },
+        {
+          "title": "Evaluating MCP Bridges Under Untrusted Origins",
+          "url": "https://research.example.test/mcp-eval",
+          "domain": "research.example.test",
+          "description": "Benchmarking bounded JSON-RPC forwarding, SSRF pinning, and timeouts.",
+          "medium": "paper",
+          "categories": [
+            "agents",
+            "engineering"
+          ]
+        },
+        {
+          "title": "Zero-CGO Release Pipelines in Go",
+          "url": "https://code.example.test/go-releases",
+          "domain": "code.example.test",
+          "description": "Reproducible static binaries, completions, and provenance attestations.",
+          "medium": "code",
+          "categories": [
+            "engineering"
+          ]
+        }
+      ]
+    }
+  ]
+}

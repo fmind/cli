@@ -121,12 +121,20 @@ func IsControlRune(r rune) bool {
 // bare carriage returns (CR not followed by LF), or Unicode bidirectional spoof characters.
 func HasControlChars(s string) bool {
 	for i := 0; i < len(s); {
-		if s[i] == '\r' {
+		b := s[i]
+		if (b >= 0x20 && b <= 0x7e) || b == '\t' || b == '\n' {
+			i++
+			continue
+		}
+		if b == '\r' {
 			if i+1 >= len(s) || s[i+1] != '\n' {
 				return true
 			}
 			i += 2
 			continue
+		}
+		if b < 0x80 {
+			return true
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
@@ -268,4 +276,23 @@ func ArticleURL(profileURL, slug string) (string, error) {
 		return "", &Error{Msg: fmt.Sprintf("not an article slug: %q", slug)}
 	}
 	return OriginURL(profileURL, "/articles/"+slug+".md")
+}
+
+// NewsMarkdownURL returns a validated same-origin Markdown URL for a news edition.
+func NewsMarkdownURL(profileURL string, edition NewsEdition) (string, error) {
+	base, err := ValidateHTTPURL(profileURL)
+	if err != nil {
+		return "", err
+	}
+	if edition.MarkdownURL != "" {
+		target, err := ValidateHTTPURL(edition.MarkdownURL)
+		if err != nil || !sameAllowedOrigin(base, target) {
+			return "", &Error{Code: "runtime_error", Msg: "the news edition markdown_url points to an unsafe origin"}
+		}
+		return target.String(), nil
+	}
+	if !SlugPattern.MatchString(edition.Slug) {
+		return "", &Error{Msg: fmt.Sprintf("not a news edition slug: %q", edition.Slug)}
+	}
+	return OriginURL(profileURL, "/news/"+edition.Slug+".md")
 }

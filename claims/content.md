@@ -10,49 +10,43 @@ Default list limits, article search and reading, daily news filtering, and clean
 
 ## Overview
 
-| Status        | Claim                                                                                                                                                                                                  | Source                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| [implemented] | [CONTENT-LIMITS: List commands apply bounded defaults and accept explicit limits](#content-limits-list-commands-apply-bounded-defaults-and-accept-explicit-limits)                                     | [`claim_content_test.go`](../claim_content_test.go) |
-| [implemented] | [CONTENT-NEWS: Daily news shows the latest edition by default and filters older editions by query](#content-news-daily-news-shows-the-latest-edition-by-default-and-filters-older-editions-by-query)   | [`claim_content_test.go`](../claim_content_test.go) |
-| [implemented] | [CONTENT-READ: Article reading resolves unique partial slugs and fails cleanly on misses](#content-read-article-reading-resolves-unique-partial-slugs-and-fails-cleanly-on-misses)                     | [`claim_content_test.go`](../claim_content_test.go) |
-| [implemented] | [CONTENT-SEARCH: Article search matches terms and tags case-insensitively and rejects unknown tags](#content-search-article-search-matches-terms-and-tags-case-insensitively-and-rejects-unknown-tags) | [`claim_content_test.go`](../claim_content_test.go) |
+| Status        | ID                                                                                                                  | Title                                                                                 | Source                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| [implemented] | [CONTENT-LIMITS](#content-limits-list-commands-apply-bounded-defaults-and-accept-explicit-limits)                   | List commands apply bounded defaults and accept explicit limits                       | [`claim_content_test.go`](../claim_content_test.go) |
+| [implemented] | [CONTENT-NEWS](#content-news-daily-news-shows-the-latest-edition-filters-dynamically-and-opens-markdown-editions)   | Daily news shows the latest edition, filters dynamically, and opens Markdown editions | [`claim_content_test.go`](../claim_content_test.go) |
+| [implemented] | [CONTENT-READ](#content-read-article-reading-resolves-unique-partial-slugs-and-fails-cleanly-on-misses)             | Article reading resolves unique partial slugs and fails cleanly on misses             | [`claim_content_test.go`](../claim_content_test.go) |
+| [implemented] | [CONTENT-SEARCH](#content-search-article-search-matches-terms-and-tags-case-insensitively-and-rejects-unknown-tags) | Article search matches terms and tags case-insensitively and rejects unknown tags     | [`claim_content_test.go`](../claim_content_test.go) |
 
 ## CONTENT-LIMITS: List commands apply bounded defaults and accept explicit limits
 
-Status: [implemented]
-
-The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.
+The articles and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.
 
 Steps:
 
-- [x] Verify default JSON object counts and metadata for articles, projects, and news
+- [x] Verify default JSON object counts and metadata for articles and news
 - [x] Verify explicit --limit minimum and maximum boundary values succeed
 
 Records:
 
 - `articles_default_limit`: `6`
 - `articles_filtered_default_limit`: `10`
-- `projects_default_limit_per_list`: `6`
 - `news_default_editions`: `1`
 - `news_search_default_editions`: `10`
 - `limit_flag_min`: `1`
 - `limit_flag_max`: `200`
 
-Metadata:
+Status: [implemented] | Source: [`claim_content_test.go`](../claim_content_test.go) | Tags: `cli` `content` `json`
 
-- Source: [`claim_content_test.go`](../claim_content_test.go)
-- Tags: `cli` `content` `json`
+## CONTENT-NEWS: Daily news shows the latest edition, filters dynamically, and opens Markdown editions
 
-## CONTENT-NEWS: Daily news shows the latest edition by default and filters older editions by query
-
-Status: [implemented]
-
-fmind news returns only the newest edition when unfiltered, searches older editions keeping only links matching all terms, and exits cleanly when nothing matches.
+fmind news returns only the newest edition when unfiltered, filters by query, category, and medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.
 
 Steps:
 
 - [x] Show only the latest edition when called without query terms
 - [x] Search older editions with multiple terms and keep only matching links
+- [x] Filter editions by category and medium and refuse unknown taxonomy values
+- [x] Read one edition's Markdown in rendered, raw, and JSON modes
 - [x] Exit cleanly with an empty-match notice when no news edition matches
 
 Records:
@@ -60,14 +54,9 @@ Records:
 - `news_default_editions`: `1`
 - `empty_search_exit_code`: `0`
 
-Metadata:
-
-- Source: [`claim_content_test.go`](../claim_content_test.go)
-- Tags: `cli` `content`
+Status: [implemented] | Source: [`claim_content_test.go`](../claim_content_test.go) | Tags: `cli` `content`
 
 ## CONTENT-READ: Article reading resolves unique partial slugs and fails cleanly on misses
-
-Status: [implemented]
 
 fmind read renders terminal prose or emits raw Markdown via --raw, suggests a shell-safe fmind articles command on misses, and truncates long ambiguous slug lists.
 
@@ -82,14 +71,9 @@ Records:
 - `ambiguous_slug_max_listed`: `10`
 - `missing_slug_exit_code`: `1`
 
-Metadata:
-
-- Source: [`claim_content_test.go`](../claim_content_test.go)
-- Tags: `cli` `content`
+Status: [implemented] | Source: [`claim_content_test.go`](../claim_content_test.go) | Tags: `cli` `content`
 
 ## CONTENT-SEARCH: Article search matches terms and tags case-insensitively and rejects unknown tags
-
-Status: [implemented]
 
 fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.
 
@@ -102,7 +86,4 @@ Records:
 
 - `unknown_tag_exit_code`: `1`
 
-Metadata:
-
-- Source: [`claim_content_test.go`](../claim_content_test.go)
-- Tags: `cli` `content`
+Status: [implemented] | Source: [`claim_content_test.go`](../claim_content_test.go) | Tags: `cli` `content`

@@ -51,6 +51,7 @@
     {
       "cases": [
         {
+          "name": "html-article",
           "params": {
             "case": "html-article"
           },
@@ -60,6 +61,7 @@
           "steps": []
         },
         {
+          "name": "http-500",
           "params": {
             "case": "http-500"
           },
@@ -69,6 +71,7 @@
           "steps": []
         },
         {
+          "name": "malformed-json",
           "params": {
             "case": "malformed-json"
           },
@@ -78,6 +81,7 @@
           "steps": []
         },
         {
+          "name": "missing-fields",
           "params": {
             "case": "missing-fields"
           },
@@ -87,6 +91,7 @@
           "steps": []
         },
         {
+          "name": "unreachable",
           "params": {
             "case": "unreachable"
           },
@@ -115,6 +120,7 @@
     {
       "cases": [
         {
+          "name": "credentialed",
           "params": {
             "case": "credentialed"
           },
@@ -124,6 +130,7 @@
           "steps": []
         },
         {
+          "name": "invalid-scheme",
           "params": {
             "case": "invalid-scheme"
           },
@@ -252,6 +259,7 @@
     {
       "cases": [
         {
+          "name": "articles --limit 0",
           "params": {
             "invocation": "articles --limit 0"
           },
@@ -261,6 +269,7 @@
           "steps": []
         },
         {
+          "name": "articles --limit 201",
           "params": {
             "invocation": "articles --limit 201"
           },
@@ -270,6 +279,7 @@
           "steps": []
         },
         {
+          "name": "invalid --color",
           "params": {
             "invocation": "invalid --color"
           },
@@ -279,6 +289,7 @@
           "steps": []
         },
         {
+          "name": "invalid --timeout",
           "params": {
             "invocation": "invalid --timeout"
           },
@@ -288,6 +299,7 @@
           "steps": []
         },
         {
+          "name": "read <empty>",
           "params": {
             "invocation": "read <empty>"
           },
@@ -297,6 +309,7 @@
           "steps": []
         },
         {
+          "name": "unknown-command",
           "params": {
             "invocation": "unknown-command"
           },

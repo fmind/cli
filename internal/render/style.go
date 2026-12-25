@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 const (
@@ -35,6 +35,15 @@ var (
 type Options struct {
 	Color bool
 	Width int
+	// MaxBytes caps rendered output and AST scan bytes; <= 0 defaults to api.MaxBytes.
+	MaxBytes int
+}
+
+func effectiveMaxBytes(limit int) int {
+	if limit <= 0 {
+		return api.MaxBytes
+	}
+	return limit
 }
 
 // IsTTY reports whether w is backed by an interactive terminal device.
@@ -144,7 +153,10 @@ func shellQuote(s string) string {
 
 // Finalize trims trailing line whitespace and fails closed if non-ANSI output holds terminal controls.
 func Finalize(rendered string) (string, error) {
-	stripped := safeANSIRe.ReplaceAllString(rendered, "")
+	stripped := rendered
+	if strings.IndexByte(rendered, '\x1b') >= 0 {
+		stripped = safeANSIRe.ReplaceAllString(rendered, "")
+	}
 	if api.HasControlChars(stripped) {
 		return "", &api.Error{Msg: "the website returned terminal control characters"}
 	}
@@ -160,10 +172,16 @@ func rstripSpaces(line string) string {
 }
 
 func visibleWidth(s string) int {
+	if strings.IndexByte(s, '\x1b') < 0 {
+		return utf8.RuneCountInString(s)
+	}
 	return utf8.RuneCountInString(safeANSIRe.ReplaceAllString(s, ""))
 }
 
 func updateSGR(active []string, word string) []string {
+	if strings.IndexByte(word, '\x1b') < 0 {
+		return active
+	}
 	for _, seq := range sgrSeqRe.FindAllString(word, -1) {
 		if seq == ansiReset || seq == "\x1b[m" {
 			active = nil

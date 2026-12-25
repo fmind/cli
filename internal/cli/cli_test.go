@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/cli/v7/internal/cli"
+	"github.com/fmind/cli/v8/internal/cli"
 )
 
 func syntheticSite(t *testing.T) *httptest.Server {
@@ -52,8 +52,14 @@ func syntheticSite(t *testing.T) *httptest.Server {
 		"url": "https://example.test/news/",
 		"editions": []any{
 			map[string]any{
-				"slug": "2024-08-16", "date": "2024-08-16", "title": "August 16, 2024", "url": "https://example.test/news/2024-08-16/",
-				"items": []any{map[string]any{"title": "Agents", "url": "https://agents.example/a", "domain": "agents.example", "description": "Agent release."}},
+				"slug": "2024-08-16", "date": "2024-08-16", "title": "August 16, 2024", "topic": "", "description": "Daily briefing.",
+				"url":   "https://example.test/news/2024-08-16/",
+				"items": []any{map[string]any{"title": "Agents", "url": "https://agents.example/a", "domain": "agents.example", "description": "Agent release.", "medium": "article", "categories": []any{"agents", "security"}}},
+			},
+			map[string]any{
+				"slug": "2024-08-15", "date": "2024-08-15", "title": "August 15, 2024", "topic": "Tools", "description": "Tooling briefing.",
+				"url":   "https://example.test/news/2024-08-15/",
+				"items": []any{map[string]any{"title": "CLI Tools", "url": "https://tools.example/b", "domain": "tools.example", "description": "Terminal update.", "medium": "code", "categories": []any{"engineering"}}},
 			},
 		},
 	}
@@ -75,6 +81,10 @@ func syntheticSite(t *testing.T) *httptest.Server {
 			_, _ = w.Write(b)
 		case "/articles/newer.md":
 			_, _ = w.Write([]byte("# Newer\n\nThe body of the article.\n"))
+		case "/news/2024-08-16.md":
+			_, _ = w.Write([]byte("# News: August 16, 2024\n\nDaily digest body.\n"))
+		case "/news/2024-08-15.md":
+			_, _ = w.Write([]byte("# News: August 15, 2024\n\nTooling digest body.\n"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -100,25 +110,55 @@ func TestVersionAndHelpContracts(t *testing.T) {
 		t.Fatalf("version got (%d, %q, %q)", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "--help")
-	if code != 0 || !strings.Contains(out, "whoami") || !strings.Contains(out, "mcp") || !strings.Contains(out, "--timeout") || errOut != "" {
+	if code != 0 || !strings.Contains(out, "whoami") || !strings.Contains(out, "profile") || !strings.Contains(out, "mcp") || !strings.Contains(out, "--timeout") || !strings.Contains(out, "--profile-url") || !strings.Contains(out, "$FMIND_PROFILE_URL") || errOut != "" {
 		t.Fatalf("help got (%d, %q, %q)", code, out, errOut)
 	}
-	for _, sec := range []string{
-		"whoami", "about", "skills", "experiences", "certifications",
-		"community", "papers", "projects", "sites", "articles", "read", "tags", "news", "hire", "mcp",
+	for _, sec := range [][]string{
+		{"whoami"},
+		{"profile"},
+		{"about"},
+		{"skills"},
+		{"experiences"},
+		{"certifications"},
+		{"community"},
+		{"papers"},
+		{"projects"},
+		{"sites"},
+		{"articles"},
+		{"read"},
+		{"tags"},
+		{"news"},
+		{"news", "read"},
+		{"hire"},
+		{"mcp"},
 	} {
-		code, out, errOut = runCLI(t, sec, "-h")
+		code, out, errOut = runCLI(t, append(sec, "-h")...)
 		if code != 0 || errOut != "" || !strings.Contains(out, "Examples:") {
-			t.Fatalf("%s -h missing Examples: (%d, %q, %q)", sec, code, out, errOut)
+			t.Fatalf("%v -h missing Examples: (%d, %q, %q)", sec, code, out, errOut)
 		}
 		if strings.Contains(out, "--version") {
-			t.Fatalf("%s -h must not advertise root --version:\n%s", sec, out)
+			t.Fatalf("%v -h must not advertise root --version:\n%s", sec, out)
 		}
 	}
 	_, mcpHelp, _ := runCLI(t, "mcp", "--help")
 	_, mcpOpts, _ := strings.Cut(mcpHelp, "OPTIONS:")
 	if strings.Contains(mcpOpts, "--json") || strings.Contains(mcpOpts, "--color") {
 		t.Fatalf("mcp --help must not advertise --json or --color flags:\n%s", mcpHelp)
+	}
+	if !strings.Contains(mcpOpts, "--profile-url") || !strings.Contains(mcpOpts, "$FMIND_PROFILE_URL") {
+		t.Fatalf("mcp --help missing --profile-url / $FMIND_PROFILE_URL:\n%s", mcpHelp)
+	}
+	_, newsReadHelp, _ := runCLI(t, "news", "read", "--help")
+	_, newsReadOpts, _ := strings.Cut(newsReadHelp, "OPTIONS:")
+	for _, flag := range []string{"--category", "--medium", "--limit"} {
+		if strings.Contains(newsReadOpts, flag) {
+			t.Fatalf("news read --help must not advertise %s:\n%s", flag, newsReadHelp)
+		}
+	}
+	t.Setenv("FMIND_PROFILE_URL", "http://user:synth-pass@127.0.0.1/api/profile") // betterleaks:allow (synthetic credential)
+	code, out, errOut = runCLI(t, "--help")
+	if code != 0 || errOut != "" || strings.Contains(out, "synth-pass") {
+		t.Fatalf("--help leaked FMIND_PROFILE_URL credential or failed: (%d, %q, %q)", code, out, errOut)
 	}
 	for _, listHelpCmd := range []string{"articles", "news"} {
 		_, listHelp, _ := runCLI(t, listHelpCmd, "--help")
@@ -144,6 +184,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		key string
 	}{
 		{"whoami", "metadata"},
+		{"profile", "metadata"},
 		{"about", "biography"},
 		{"skills", "expertise"},
 		{"experiences", "experience"},
@@ -177,8 +218,8 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		}
 	}
 
-	// Out-of-range --limit rejected with exit 2 on all list commands.
-	for _, listCmd := range []string{"projects", "articles", "news"} {
+	// Out-of-range --limit rejected with exit 2 on articles and news; projects no longer accepts --limit.
+	for _, listCmd := range []string{"articles", "news"} {
 		for _, bad := range []string{"0", "201"} {
 			code, out, errOut := runCLI(t, listCmd, "--limit", bad, "--json")
 			if code != 2 || out != "" {
@@ -190,6 +231,32 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 			if err := json.Unmarshal([]byte(errOut), &env); err != nil || env.ErrorCode != "usage_error" {
 				t.Errorf("%s --limit %s bad error envelope: %v (%q)", listCmd, bad, err, errOut)
 			}
+		}
+	}
+	if c, o, e := runCLI(t, "projects", "--limit", "1"); c != 2 || o != "" || !strings.HasPrefix(e, "fmind: ") {
+		t.Fatalf("projects --limit 1 got (%d, %q, %q), want exit 2", c, o, e)
+	}
+	if c, o, e := runCLI(t, "projects", "--json"); c != 0 || e != "" {
+		t.Fatalf("projects --json got (%d, %q, %q)", c, o, e)
+	} else {
+		var proj map[string]any
+		if err := json.Unmarshal([]byte(o), &proj); err != nil || len(proj) != 2 || proj["open_source"] == nil || proj["youtube_series"] == nil {
+			t.Fatalf("projects --json unexpected keys: %v (%+v)", err, proj)
+		}
+	}
+
+	// tags --json includes article_count alongside published fields.
+	if c, o, e := runCLI(t, "tags", "--json"); c != 0 || e != "" {
+		t.Fatalf("tags --json got (%d, %q, %q)", c, o, e)
+	} else {
+		var tagDoc struct {
+			Tags []struct {
+				Name         string `json:"name"`
+				ArticleCount int    `json:"article_count"`
+			} `json:"tags"`
+		}
+		if err := json.Unmarshal([]byte(o), &tagDoc); err != nil || len(tagDoc.Tags) != 2 || tagDoc.Tags[0].ArticleCount != 1 || tagDoc.Tags[1].ArticleCount != 1 {
+			t.Fatalf("tags --json unexpected payload: %v (%s)", err, o)
 		}
 	}
 
@@ -247,10 +314,199 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		t.Fatalf("--timeout 10s whoami got (%d, %q, %q)", code, out, errOut)
 	}
 
-	// Projects text mode displays an explicit summary footer.
+	// Repeated --json invocations emit deterministic bytes (sorted map keys).
+	_, firstJSON, errOut := runCLI(t, "whoami", "--json")
+	if errOut != "" {
+		t.Fatalf("whoami --json stderr = %q", errOut)
+	}
+	for i := range 9 {
+		_, again, errAgain := runCLI(t, "whoami", "--json")
+		if errAgain != "" || again != firstJSON {
+			t.Fatalf("whoami --json run %d non-deterministic:\nfirst: %s\nagain: %s", i+2, firstJSON, again)
+		}
+	}
+
+	// Filtered news text mode reports matched total distinct from shown count and archive size.
+	t.Run("filtered news footer", func(t *testing.T) {
+		newsPayload := map[string]any{
+			"url": "https://example.test/news/",
+			"editions": []any{
+				map[string]any{
+					"slug": "2024-08-18", "date": "2024-08-18", "title": "August 18, 2024", "url": "https://example.test/news/2024-08-18/",
+					"items": []any{map[string]any{"title": "Agents", "url": "https://agents.example/a", "domain": "agents.example", "description": "Agent release."}},
+				},
+				map[string]any{
+					"slug": "2024-08-17", "date": "2024-08-17", "title": "August 17, 2024", "url": "https://example.test/news/2024-08-17/",
+					"items": []any{map[string]any{"title": "Agent Tools", "url": "https://agents.example/b", "domain": "agents.example", "description": "Tool update."}},
+				},
+				map[string]any{
+					"slug": "2024-08-16", "date": "2024-08-16", "title": "August 16, 2024", "url": "https://example.test/news/2024-08-16/",
+					"items": []any{map[string]any{"title": "Linux", "url": "https://linux.example/c", "domain": "linux.example", "description": "Kernel release."}},
+				},
+			},
+		}
+		newsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/news" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			b, err := json.Marshal(newsPayload)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(b)
+		}))
+		t.Cleanup(newsSrv.Close)
+		t.Setenv("FMIND_PROFILE_URL", newsSrv.URL+"/api/profile")
+
+		c, o, e := runCLI(t, "--no-color", "news", "agent", "--limit", "1")
+		if c != 0 || e != "" || !strings.HasSuffix(strings.TrimSpace(o), "1 shown · 2 matched · https://example.test/news/") {
+			t.Fatalf("filtered news footer got (%d, %q, %q)", c, o, e)
+		}
+	})
+
+	// News category/medium filtering, unknown taxonomy refusal, -- read literal search, and news read.
+	if c, o, e := runCLI(t, "--no-color", "news", "--category", "engineering", "--medium", "code"); c != 0 || e != "" || !strings.Contains(o, "CLI Tools") || strings.Contains(o, "Agents") {
+		t.Fatalf("news --category/--medium got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "--category", "bogus", "--json"); c != 1 || o != "" {
+		t.Fatalf("news unknown category got (%d, %q, %q)", c, o, e)
+	} else {
+		var env struct {
+			ErrorCode string `json:"error_code"`
+			Hint      string `json:"hint"`
+		}
+		if err := json.Unmarshal([]byte(e), &env); err != nil || env.ErrorCode != "not_found" || !strings.Contains(env.Hint, "agents, engineering, security") {
+			t.Fatalf("news unknown category envelope = %v %+v (%q)", err, env, e)
+		}
+	}
+	if c, o, e := runCLI(t, "news", "--medium", "bogus", "--json"); c != 1 || o != "" {
+		t.Fatalf("news unknown medium got (%d, %q, %q)", c, o, e)
+	} else {
+		var env struct {
+			ErrorCode string `json:"error_code"`
+			Hint      string `json:"hint"`
+		}
+		if err := json.Unmarshal([]byte(e), &env); err != nil || env.ErrorCode != "not_found" || !strings.Contains(env.Hint, "article, code") {
+			t.Fatalf("news unknown medium envelope = %v %+v (%q)", err, env, e)
+		}
+	}
+	if c, o, e := runCLI(t, "--no-color", "news", "--", "read"); c != 0 || e != "" || strings.TrimSpace(o) != "no news edition matches" {
+		t.Fatalf("news -- read dispatched as subcommand or failed: (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "--no-color", "news", "read", "08-16"); c != 0 || e != "" || !strings.Contains(o, "Daily digest body.") {
+		t.Fatalf("news read partial slug got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "read", "2024-08-16", "--raw"); c != 0 || e != "" || !strings.HasPrefix(o, "# News: August 16, 2024") {
+		t.Fatalf("news read --raw got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "read", "2024-08-16", "--json"); c != 0 || e != "" {
+		t.Fatalf("news read --json got (%d, %q, %q)", c, o, e)
+	} else {
+		var ed map[string]any
+		uerr := json.Unmarshal([]byte(o), &ed)
+		md, _ := ed["markdown"].(string)
+		if uerr != nil || ed["slug"] != "2024-08-16" || !strings.HasPrefix(md, "# News:") {
+			t.Fatalf("news read --json payload = %v (%s)", uerr, o)
+		}
+	}
+	if c, o, e := runCLI(t, "news", "read", "2024-08"); c != 1 || o != "" || !strings.Contains(e, "matches 2 news editions") {
+		t.Fatalf("news read ambiguous got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "read", "missing"); c != 1 || o != "" || !strings.Contains(e, "fmind news missing") {
+		t.Fatalf("news read missing got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "read", "--", "--draft"); c != 1 || o != "" || !strings.Contains(e, "fmind news -- --draft") {
+		t.Fatalf("news read -- --draft got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "news", "read", "read digest"); c != 1 || o != "" || !strings.Contains(e, "fmind news -- read digest") {
+		t.Fatalf("news read 'read digest' hint got (%d, %q, %q)", c, o, e)
+	}
+	if c, o, e := runCLI(t, "--no-color", "news", "--category", "agents", "--", "read"); c != 0 || e != "" || strings.TrimSpace(o) != "no news edition matches" {
+		t.Fatalf("news --category agents -- read failed: (%d, %q, %q)", c, o, e)
+	}
+	for _, badArgs := range [][]string{
+		{"news", "read", "2024-08-16", "--category", "bogus"},
+		{"news", "read", "2024-08-16", "--limit", "0"},
+		{"news", "--category", "agents", "read", "2024-08-16"},
+		{"news", "--medium", "article", "read", "2024-08-16"},
+		{"news", "--limit", "1", "read", "2024-08-16"},
+	} {
+		if c, o, e := runCLI(t, badArgs...); c != 2 || o != "" || !strings.HasPrefix(e, "fmind: ") {
+			t.Errorf("%v got (%d, %q, %q), want exit 2", badArgs, c, o, e)
+		}
+	}
+
+	// Lazy section-scoped validation: corrupting papers must not break whoami, read, or hire.
+	t.Run("lazy section validation", func(t *testing.T) {
+		partialSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/profile":
+				doc := map[string]any{
+					"metadata": map[string]any{
+						"name": "Alex Example", "alternate_name": "Example", "job_title": "Architect",
+						"headline_primary": "p", "headline_secondary": "s", "work_location": "City",
+						"email": "alex@example.test", "site_url": "https://example.test", "socials": []any{},
+					},
+					"biography":       []any{"Bio."},
+					"expertise":       []any{},
+					"experience":      []any{map[string]any{"company": "Co", "title": "T", "description": "d", "tags": []any{"AI"}}},
+					"leadership":      []any{},
+					"certifications":  []any{},
+					"specializations": []any{},
+					"thesis":          map[string]any{"title": "T", "institution_details": "U", "description": "d", "url": "https://example.test/t"},
+					"open_source":     []any{},
+					"youtube_series":  []any{},
+					"site_pages":      []any{},
+					"services":        []any{map[string]any{"title": "Advisory", "description": "d", "badge": "open", "cta_url": "https://cal.example/x"}},
+					"articles":        []any{map[string]any{"date": "2024-08-16T00:00:00Z", "title": "Newer", "description": "d", "slug": "newer", "tags": []any{"Agent"}, "reading_minutes": 9}},
+					"tags":            []any{},
+					"papers":          "broken-upstream-change",
+				}
+				b, err := json.Marshal(doc)
+				if err != nil {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				_, _ = w.Write(b)
+			case "/articles/newer.md":
+				_, _ = w.Write([]byte("# Newer\n\nBody.\n"))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(partialSrv.Close)
+
+		// CLI --profile-url overrides FMIND_PROFILE_URL on both root and subcommands.
+		t.Setenv("FMIND_PROFILE_URL", "http://127.0.0.1:1/api/profile")
+		for _, args := range [][]string{
+			{"--profile-url", partialSrv.URL + "/api/profile", "--no-color", "whoami"},
+			{"hire", "--profile-url", partialSrv.URL + "/api/profile", "--no-color"},
+			{"read", "newer", "--raw", "--profile-url", partialSrv.URL + "/api/profile"},
+		} {
+			if c, o, e := runCLI(t, args...); c != 0 || strings.TrimSpace(o) == "" || e != "" {
+				t.Errorf("%v failed despite unrequested corrupt papers: (%d, %q, %q)", args, c, o, e)
+			}
+		}
+		for _, args := range [][]string{
+			{"papers", "--profile-url", partialSrv.URL + "/api/profile"},
+			{"profile", "--profile-url", partialSrv.URL + "/api/profile"},
+		} {
+			if c, o, e := runCLI(t, args...); c != 1 || o != "" || !strings.Contains(e, "profile.papers") {
+				t.Errorf("%v should fail closed on corrupt papers: (%d, %q, %q)", args, c, o, e)
+			}
+		}
+		t.Setenv("FMIND_PROFILE_URL", "")
+		if c, o, e := runCLI(t, "whoami"); c != 1 || o != "" || !strings.Contains(e, "valid http(s) URL") {
+			t.Fatalf("empty FMIND_PROFILE_URL got (%d, %q, %q), want exit 1", c, o, e)
+		}
+	})
+
+	// Projects text mode displays open-source and video series entries without a limit footer.
 	code, out, errOut = runCLI(t, "--no-color", "projects")
-	if code != 0 || errOut != "" || !strings.HasSuffix(strings.TrimSpace(out), "1/1 open source · 1/1 video series") {
-		t.Fatalf("projects text footer missing: (%d, %q, %q)", code, out, errOut)
+	if code != 0 || errOut != "" || !strings.Contains(out, "repo") || !strings.Contains(out, "VIDEO SERIES") || strings.Contains(out, "open source") {
+		t.Fatalf("projects text output unexpected: (%d, %q, %q)", code, out, errOut)
 	}
 
 	// Prescan regression checks matching urfave/cli/v3 flag parsing.
@@ -262,7 +518,16 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	}{
 		{"single-dash -json error", []string{"articles", "-json", "--color=bogus"}, true, "usage_error"},
 		{"single-dash -tag consumes --json", []string{"articles", "-tag", "--json", "--unknown-flag"}, false, "fmind: "},
+		{"subcommand --json with unknown flag", []string{"articles", "--json", "--unknown-flag"}, true, "usage_error"},
+		{"subcommand --json with bad limit syntax", []string{"articles", "--json", "--limit=abc"}, true, "usage_error"},
+		{"root --json with mcp --json", []string{"--json", "mcp", "--json"}, false, "fmind: "},
+		{"root --json with mcp unknown flag", []string{"--json", "mcp", "--unknown-flag"}, false, "fmind: "},
+		{"root --json=false rejected on mcp", []string{"--json=false", "mcp"}, false, "fmind: "},
+		{"root --json overridden by --json=false", []string{"--json", "articles", "--json=false", "--unknown-flag"}, false, "fmind: "},
 		{"--version=true suppresses JSON", []string{"--json", "--version=true", "--unknown-flag"}, false, "fmind: "},
+		{"--version=false restores JSON", []string{"--version", "--version=false", "--json", "--unknown-flag"}, true, "usage_error"},
+		{"root --color rejected on --version", []string{"--color=always", "--version"}, false, "fmind: "},
+		{"root --timeout rejected on --version", []string{"--timeout=5s", "--version"}, false, "fmind: "},
 		{"unknown arg before completion keeps JSON", []string{"--json", "bogus", "completion", "--unknown"}, true, "usage_error"},
 		{"unknown arg before mcp keeps JSON", []string{"--json", "bogus", "mcp"}, true, "usage_error"},
 		{"unknown arg before --json uses JSON", []string{"bogus", "--json"}, true, "usage_error"},
@@ -272,7 +537,10 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"root --json rejected on completion", []string{"--json", "completion", "bash"}, false, "fmind: "},
 		{"root --no-color rejected on completion", []string{"--no-color", "completion", "bash"}, false, "fmind: "},
 		{"root --color rejected on completion", []string{"--color=always", "completion", "bash"}, false, "fmind: "},
+		{"root --timeout rejected on completion", []string{"--timeout=5s", "completion", "bash"}, false, "fmind: "},
 		{"root --json rejected on completion without shell", []string{"--json", "completion"}, false, "fmind: "},
+		{"nested news read --json unknown flag", []string{"news", "read", "--json", "--unknown-flag"}, true, "usage_error"},
+		{"nested news --profile-url consumes --json", []string{"news", "--profile-url", "--json", "--unknown-flag"}, false, "fmind: "},
 	} {
 		code, out, errOut = runCLI(t, tc.args...)
 		if code != 2 || out != "" {

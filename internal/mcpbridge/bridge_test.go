@@ -15,8 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v7/internal/api"
-	"github.com/fmind/cli/v7/internal/mcpbridge"
+	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v8/internal/mcpbridge"
 )
 
 type echoArgs struct {

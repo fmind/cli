@@ -10,17 +10,15 @@ Identity card, offline version, live origin fetching, JSON piping, and terminal 
 
 ## Overview
 
-| Status        | Claim                                                                                                                                                                          | Source                                      |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| [implemented] | [CLI-COLOR: Color suppression strips all ANSI escapes even when color is forced](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced)               | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-IDENTITY: Bare invocation renders the identity card and omits hints in JSON mode](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode)   | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-JSON: Piped JSON output is compact, preserves extra fields, and overrides raw mode](#cli-json-piped-json-output-is-compact-preserves-extra-fields-and-overrides-raw-mode) | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-LIVE: Commands fetch live origin data with no local cache](#cli-live-commands-fetch-live-origin-data-with-no-local-cache)                                                 | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-VERSION: Version output works offline without contacting the origin](#cli-version-version-output-works-offline-without-contacting-the-origin)                             | [`claim_cli_test.go`](../claim_cli_test.go) |
+| Status        | ID                                                                                                   | Title                                                                        | Source                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
+| [implemented] | [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced)          | Color suppression strips all ANSI escapes even when color is forced          | [`claim_cli_test.go`](../claim_cli_test.go) |
+| [implemented] | [CLI-IDENTITY](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode) | Bare invocation renders the identity card and omits hints in JSON mode       | [`claim_cli_test.go`](../claim_cli_test.go) |
+| [implemented] | [CLI-JSON](#cli-json-piped-json-output-is-compact-preserves-extra-fields-and-overrides-raw-mode)     | Piped JSON output is compact, preserves extra fields, and overrides raw mode | [`claim_cli_test.go`](../claim_cli_test.go) |
+| [implemented] | [CLI-LIVE](#cli-live-commands-fetch-live-origin-data-with-no-local-cache)                            | Commands fetch live origin data with no local cache                          | [`claim_cli_test.go`](../claim_cli_test.go) |
+| [implemented] | [CLI-VERSION](#cli-version-version-output-works-offline-without-contacting-the-origin)               | Version output works offline without contacting the origin                   | [`claim_cli_test.go`](../claim_cli_test.go) |
 
 ## CLI-COLOR: Color suppression strips all ANSI escapes even when color is forced
-
-Status: [implemented]
 
 Passing --no-color or setting NO_COLOR disables all terminal escape sequences even when FORCE_COLOR=1 is set.
 
@@ -34,14 +32,9 @@ Records:
 - `force_color_emits_ansi`: `true`
 - `suppressed_color_emits_ansi`: `false`
 
-Metadata:
-
-- Source: [`claim_cli_test.go`](../claim_cli_test.go)
-- Tags: `cli`
+Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
 
 ## CLI-IDENTITY: Bare invocation renders the identity card and omits hints in JSON mode
-
-Status: [implemented]
 
 Running fmind without a subcommand renders the whoami card with the featured role and a fmind --help footer, while bare fmind --json emits compact single-line JSON without the footer.
 
@@ -55,14 +48,9 @@ Records:
 - `whoami_featured_experiences`: `1`
 - `bare_json_output_lines`: `1`
 
-Metadata:
-
-- Source: [`claim_cli_test.go`](../claim_cli_test.go)
-- Tags: `cli`
+Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
 
 ## CLI-JSON: Piped JSON output is compact, preserves extra fields, and overrides raw mode
-
-Status: [implemented]
 
 --json works before or after subcommands, preserves unknown upstream fields, overrides read --raw, and never emits ANSI escape sequences even when color is forced.
 
@@ -77,14 +65,9 @@ Records:
 - `ansi_escapes_in_json`: `false`
 - `json_overrides_raw_flag`: `true`
 
-Metadata:
-
-- Source: [`claim_cli_test.go`](../claim_cli_test.go)
-- Tags: `cli` `json`
+Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli` `json`
 
 ## CLI-LIVE: Commands fetch live origin data with no local cache
-
-Status: [implemented]
 
 Changes to /api/profile, /api/news, and article Markdown at FMIND_PROFILE_URL appear immediately on the next command with no refresh flag.
 
@@ -99,14 +82,9 @@ Records:
 - `uses_local_cache`: `false`
 - `live_endpoints`: `["/api/profile","/api/news","/articles/<slug>.md"]`
 
-Metadata:
-
-- Source: [`claim_cli_test.go`](../claim_cli_test.go)
-- Tags: `cli`
+Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
 
 ## CLI-VERSION: Version output works offline without contacting the origin
-
-Status: [implemented]
 
 Passing --version prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.
 
@@ -115,7 +93,4 @@ Records:
 - `version_exit_code`: `0`
 - `requires_network`: `false`
 
-Metadata:
-
-- Source: [`claim_cli_test.go`](../claim_cli_test.go)
-- Tags: `cli`
+Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`

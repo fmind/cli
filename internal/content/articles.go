@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 // LatestArticles returns the most recently published articles, newest first,
@@ -43,9 +43,9 @@ func matchesAllTerms(haystack string, terms []string) bool {
 	return true
 }
 
-func hasTagFold(tags []string, want string) bool {
-	for _, t := range tags {
-		if strings.EqualFold(t, want) {
+func hasFold(values []string, want string) bool {
+	for _, v := range values {
+		if strings.EqualFold(v, want) {
 			return true
 		}
 	}
@@ -59,7 +59,7 @@ func SearchArticles(articles []api.Article, query, tag string, limit int) (shown
 	wantTag := strings.ToLower(tag)
 	found := make([]api.Article, 0, len(articles))
 	for _, a := range articles {
-		if wantTag != "" && !hasTagFold(a.Tags, wantTag) {
+		if wantTag != "" && !hasFold(a.Tags, wantTag) {
 			continue
 		}
 		if len(terms) > 0 && !matchesAllTerms(articleHaystack(a), terms) {
@@ -70,7 +70,24 @@ func SearchArticles(articles []api.Article, query, tag string, limit int) (shown
 	return LatestArticles(found, limit), len(found)
 }
 
-// ArticleCandidates returns exact slug match when present, otherwise all slugs containing wanted.
+// TagCounts returns case-insensitive article counts keyed by lowercase tag name,
+// counting each article at most once per tag.
+func TagCounts(articles []api.Article) map[string]int {
+	counts := make(map[string]int)
+	for _, post := range articles {
+		seen := make(map[string]bool, len(post.Tags))
+		for _, tag := range post.Tags {
+			low := strings.ToLower(tag)
+			if !seen[low] {
+				seen[low] = true
+				counts[low]++
+			}
+		}
+	}
+	return counts
+}
+
+// ArticleCandidates returns exact slug match when present, otherwise all slugs containing wanted sorted ascending.
 func ArticleCandidates(articles []api.Article, wanted string) []string {
 	if wanted == "" {
 		return nil
@@ -86,6 +103,7 @@ func ArticleCandidates(articles []api.Article, wanted string) []string {
 			out = append(out, a.Slug)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 

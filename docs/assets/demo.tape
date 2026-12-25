@@ -1,5 +1,5 @@
-# Reproducible offline fmind CLI terminal demo (recorded with vhs 2.0.0 and ffmpeg 9.1.0).
-# Regenerate from docs/assets/: mise x vhs@2.0.0 ffmpeg@9.1.0 -- vhs demo.tape
+# Reproducible offline fmind CLI terminal demo (recorded with vhs 2.0.1 and system ffmpeg 7.1.6).
+# Regenerate from docs/assets/: mise x vhs@2.0.1 -- vhs demo.tape
 Require fmind
 Require go
 Require ffmpeg
@@ -45,20 +45,7 @@ Enter
 Wait+Screen@10s /lists every command/
 Sleep 2.2s
 
-# Act 2: Recent articles.
-Hide
-Type@0ms "clear"
-Enter
-Sleep 400ms
-Show
-
-Sleep 350ms
-Type "fmind articles --limit 3"
-Enter
-Wait+Screen@10s /fmind read/
-Sleep 2.6s
-
-# Act 3: Article search.
+# Act 2: Article search.
 Hide
 Type@0ms "clear"
 Enter
@@ -69,4 +56,17 @@ Sleep 350ms
 Type "fmind articles agent --limit 2"
 Enter
 Wait+Screen@10s /fmind read/
-Sleep 2.6s
+Sleep 2.5s
+
+# Act 3: Categorized daily news.
+Hide
+Type@0ms "clear"
+Enter
+Sleep 400ms
+Show
+
+Sleep 350ms
+Type "fmind news --category agents"
+Enter
+Wait+Screen@10s /1 shown/
+Sleep 2.8s

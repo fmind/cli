@@ -13,9 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 func syntheticProfileMap() map[string]any {
@@ -262,8 +260,8 @@ func TestParseProfileValidationAndSafety(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseProfile extra field: %v", err)
 	}
-	if diff := cmp.Diff("kept", parsed.Raw["future_top"]); diff != "" {
-		t.Fatalf("Raw mismatch (-want +got):\n%s", diff)
+	if parsed.Raw["future_top"] != "kept" {
+		t.Fatalf("Raw[future_top] = %v, want %q", parsed.Raw["future_top"], "kept")
 	}
 }
 
@@ -536,6 +534,141 @@ func TestParseNewsLoadersAndRawSlice(t *testing.T) {
 	}
 	if _, err := client.Download(t.Context(), srv.URL+"/truncated", "application/json"); err == nil {
 		t.Fatal("Download accepted truncated Content-Length response")
+	}
+}
+
+func TestParseProfileSectionsAndNewsMarkdown(t *testing.T) {
+	t.Parallel()
+
+	// Corrupting an unrequested section succeeds when only SectionMetadata is validated,
+	// while requesting the corrupted section or SectionAll fails closed.
+	partialDoc := syntheticProfileMap()
+	partialDoc["papers"] = "invalid-papers"
+	payload := mustMarshal(t, partialDoc)
+	scoped, err := api.ParseProfileSections(payload, api.SectionMetadata)
+	if err != nil || scoped.Metadata.Name != "Alex Example" {
+		t.Fatalf("ParseProfileSections(SectionMetadata) got (%+v, %v)", scoped, err)
+	}
+	if _, err := api.ParseProfileSections(payload, api.SectionPapers); err == nil || !strings.Contains(err.Error(), "profile.papers") {
+		t.Fatalf("ParseProfileSections(SectionPapers) got %v, want profile.papers error", err)
+	}
+	if _, err := api.ParseProfileSections(payload, 0); err == nil || !strings.Contains(err.Error(), "profile.papers") {
+		t.Fatalf("ParseProfileSections(0) got %v, want SectionAll failure", err)
+	}
+	if _, err := api.ParseProfileSections(bytes.Repeat([]byte("["), api.MaxDepth+1), api.SectionMetadata); err == nil {
+		t.Fatal("ParseProfileSections bypassed MaxDepth limit")
+	}
+	if _, err := api.ParseProfileSections([]byte{0xff}, api.SectionMetadata); err == nil {
+		t.Fatal("ParseProfileSections bypassed UTF-8 validation")
+	}
+
+	// Optional /api/news fields decode cleanly and reject terminal control characters.
+	richNews := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug":         "2026-12-23",
+				"date":         "2026-12-23",
+				"title":        "December 23, 2026",
+				"topic":        "Agents",
+				"description":  "Curated links.",
+				"url":          "https://example.test/news/2026-12-23/",
+				"markdown_url": "https://example.test/news/2026-12-23.md",
+				"items": []any{
+					map[string]any{
+						"title":       "Agents",
+						"url":         "https://agents.example/a",
+						"domain":      "agents.example",
+						"description": "Release.",
+						"medium":      "article",
+						"categories":  []any{"agents", "security"},
+					},
+				},
+			},
+		},
+	}
+	parsedNews, err := api.ParseNews(mustMarshal(t, richNews))
+	if err != nil || parsedNews.Editions[0].Topic != "Agents" || parsedNews.Editions[0].MarkdownURL == "" || parsedNews.Editions[0].Items[0].Medium != "article" || len(parsedNews.Editions[0].Items[0].Categories) != 2 {
+		t.Fatalf("ParseNews rich fields got (%+v, %v)", parsedNews, err)
+	}
+	badNews := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug":  "2026-12-23",
+				"date":  "2026-12-23",
+				"title": "December 23, 2026",
+				"topic": "Bad\x1b]52;c;x",
+				"url":   "https://example.test/news/2026-12-23/",
+				"items": []any{},
+			},
+		},
+	}
+	if _, err := api.ParseNews(mustMarshal(t, badNews)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
+		t.Fatalf("ParseNews control in optional topic got %v", err)
+	}
+	badCats := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug":  "2026-12-23",
+				"date":  "2026-12-23",
+				"title": "December 23, 2026",
+				"url":   "https://example.test/news/2026-12-23/",
+				"items": []any{
+					map[string]any{
+						"title":       "A",
+						"url":         "https://a.example",
+						"domain":      "a.example",
+						"description": "d",
+						"categories":  []any{"ok", "bad\u202e"},
+					},
+				},
+			},
+		},
+	}
+	if _, err := api.ParseNews(mustMarshal(t, badCats)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
+		t.Fatalf("ParseNews control in categories got %v", err)
+	}
+
+	// NewsMarkdownURL enforces same-origin safety and validates fallback slugs.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/news/2026-12-23.md":
+			_, _ = w.Write([]byte("# News: December 23, 2026\n\nBody.\n"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	const origin = "https://www.fmind.dev/api/profile"
+	if got, err := api.NewsMarkdownURL(origin, api.NewsEdition{Slug: "2026-12-23", MarkdownURL: "https://www.fmind.dev/news/2026-12-23.md"}); err != nil || got != "https://www.fmind.dev/news/2026-12-23.md" {
+		t.Fatalf("NewsMarkdownURL same-origin got (%q, %v)", got, err)
+	}
+	if got, err := api.NewsMarkdownURL(origin, api.NewsEdition{Slug: "2026-12-23"}); err != nil || got != "https://www.fmind.dev/news/2026-12-23.md" {
+		t.Fatalf("NewsMarkdownURL fallback got (%q, %v)", got, err)
+	}
+	for _, tc := range []struct {
+		name string
+		ed   api.NewsEdition
+	}{
+		{"cross-origin", api.NewsEdition{Slug: "2026-12-23", MarkdownURL: "https://evil.example/news/2026-12-23.md"}},
+		{"https-downgrade", api.NewsEdition{Slug: "2026-12-23", MarkdownURL: "http://www.fmind.dev/news/2026-12-23.md"}},
+		{"credentialed", api.NewsEdition{Slug: "2026-12-23", MarkdownURL: "https://user:synth-pass@www.fmind.dev/news/2026-12-23.md"}}, // betterleaks:allow (synthetic credential)
+		{"private-ip", api.NewsEdition{Slug: "2026-12-23", MarkdownURL: "https://127.0.0.1/news/2026-12-23.md"}},
+		{"traversal-slug", api.NewsEdition{Slug: "../secret"}},
+	} {
+		if _, err := api.NewsMarkdownURL(origin, tc.ed); err == nil || strings.Contains(err.Error(), "synth-pass") {
+			t.Errorf("NewsMarkdownURL(%s) = err %v, want safe refusal", tc.name, err)
+		}
+	}
+
+	client := api.NewClient(srv.URL+"/api/profile", api.Timeout, "8.0.0")
+	t.Cleanup(client.Close)
+	md, err := client.LoadNewsMarkdown(t.Context(), api.NewsEdition{Slug: "2026-12-23", MarkdownURL: srv.URL + "/news/2026-12-23.md"})
+	if err != nil || !strings.HasPrefix(md, "# News:") {
+		t.Fatalf("LoadNewsMarkdown got (%q, %v)", md, err)
 	}
 }
 

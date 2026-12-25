@@ -21,7 +21,7 @@ func TestClaimContentLimits(t *testing.T) {
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-LIMITS",
 		Title:       "List commands apply bounded defaults and accept explicit limits",
-		Description: "The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
+		Description: "The articles and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
 		Tags:        []string{"cli", "content", "json"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -38,23 +38,6 @@ func TestClaimContentLimits(t *testing.T) {
 		}
 		site.profile["articles"] = newArts
 
-		ossList, _ := site.profile["open_source"].([]any)
-		baseRepo, _ := ossList[0].(map[string]any)
-		ytList, _ := site.profile["youtube_series"].([]any)
-		baseSeries, _ := ytList[0].(map[string]any)
-		repos := make([]any, 8)
-		series := make([]any, 8)
-		for i := range 8 {
-			r := maps.Clone(baseRepo)
-			r["title"] = fmt.Sprintf("repo-%d", i)
-			repos[i] = r
-			s := maps.Clone(baseSeries)
-			s["title"] = fmt.Sprintf("series-%d", i)
-			series[i] = s
-		}
-		site.profile["open_source"] = repos
-		site.profile["youtube_series"] = series
-
 		edList, _ := site.news["editions"].([]any)
 		baseEd, _ := edList[0].(map[string]any)
 		eds := make([]any, 12)
@@ -68,8 +51,8 @@ func TestClaimContentLimits(t *testing.T) {
 		site.news["editions"] = eds
 		unlock()
 
-		var articlesDefault, searchDefault, projDefault, newsDefault, newsSearchDefault int
-		c.Step("Verify default JSON object counts and metadata for articles, projects, and news", func() {
+		var articlesDefault, searchDefault, newsDefault, newsSearchDefault int
+		c.Step("Verify default JSON object counts and metadata for articles and news", func() {
 			decodeFieldLen := func(field string, args ...string) (shown, total int, truncated bool) {
 				res := runCLI(c, site.profileURL(), nil, args...)
 				if res.code != 0 || res.stderr != "" {
@@ -102,22 +85,6 @@ func TestClaimContentLimits(t *testing.T) {
 			if newsSearchDefault != 10 || total != 12 || !trunc {
 				c.Fatalf("news search defaults got shown=%d total=%d truncated=%v", newsSearchDefault, total, trunc)
 			}
-
-			pRes := runCLI(c, site.profileURL(), nil, "projects", "--json")
-			if pRes.code != 0 || pRes.stderr != "" {
-				c.Fatalf("projects --json got %+v", pRes)
-			}
-			var proj map[string]any
-			if err := json.Unmarshal([]byte(pRes.stdout), &proj); err != nil {
-				c.Fatalf("projects json: %v", err)
-			}
-			oss, _ := proj["open_source"].([]any)
-			yt, _ := proj["youtube_series"].([]any)
-			projDefault = len(oss)
-			truncFlag, _ := proj["truncated"].(bool)
-			if projDefault != 6 || len(yt) != 6 || !truncFlag {
-				c.Fatalf("projects defaults got %+v", proj)
-			}
 		})
 
 		c.Step("Verify explicit --limit minimum and maximum boundary values succeed", func() {
@@ -140,7 +107,6 @@ func TestClaimContentLimits(t *testing.T) {
 
 		c.Record("articles_default_limit", articlesDefault)
 		c.Record("articles_filtered_default_limit", searchDefault)
-		c.Record("projects_default_limit_per_list", projDefault)
 		c.Record("news_default_editions", newsDefault)
 		c.Record("news_search_default_editions", newsSearchDefault)
 		c.Record("limit_flag_min", 1)
@@ -240,8 +206,8 @@ func TestClaimContentNews(t *testing.T) {
 	t.Parallel()
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-NEWS",
-		Title:       "Daily news shows the latest edition by default and filters older editions by query",
-		Description: "fmind news returns only the newest edition when unfiltered, searches older editions keeping only links matching all terms, and exits cleanly when nothing matches.",
+		Title:       "Daily news shows the latest edition, filters dynamically, and opens Markdown editions",
+		Description: "fmind news returns only the newest edition when unfiltered, filters by query, category, and medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
 		Tags:        []string{"cli", "content"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -257,6 +223,36 @@ func TestClaimContentNews(t *testing.T) {
 			filtered := runCLI(c, site.profileURL(), nil, "--no-color", "news", "supply", "chain")
 			if filtered.code != 0 || filtered.stderr != "" || !strings.Contains(filtered.stdout, "July 1, 2024") || !strings.Contains(filtered.stdout, "Security") || strings.Contains(filtered.stdout, "Agents") {
 				c.Fatalf("filtered news got %+v", filtered)
+			}
+		})
+
+		c.Step("Filter editions by category and medium and refuse unknown taxonomy values", func() {
+			catOut := runCLI(c, site.profileURL(), nil, "--no-color", "news", "--category", "security", "--medium", "article")
+			if catOut.code != 0 || catOut.stderr != "" || !strings.Contains(catOut.stdout, "Security") || !strings.Contains(catOut.stdout, "Agents") || strings.Contains(catOut.stdout, "Python") {
+				c.Fatalf("category/medium filter got %+v", catOut)
+			}
+			badCat := runCLI(c, site.profileURL(), nil, "news", "--category", "unknown", "--json")
+			if badCat.code != 1 || badCat.stdout != "" || !strings.Contains(badCat.stderr, `"error_code":"not_found"`) {
+				c.Fatalf("unknown category got %+v", badCat)
+			}
+		})
+
+		c.Step("Read one edition's Markdown in rendered, raw, and JSON modes", func() {
+			rendered := runCLI(c, site.profileURL(), nil, "--no-color", "news", "read", "2024-08-16")
+			if rendered.code != 0 || rendered.stderr != "" || !strings.Contains(rendered.stdout, "Digest body for August 16.") {
+				c.Fatalf("news read rendered got %+v", rendered)
+			}
+			raw := runCLI(c, site.profileURL(), nil, "news", "read", "2024-08-16", "--raw")
+			if raw.code != 0 || raw.stderr != "" || !strings.HasPrefix(raw.stdout, "# News: August 16, 2024") {
+				c.Fatalf("news read --raw got %+v", raw)
+			}
+			asJSON := runCLI(c, site.profileURL(), nil, "news", "read", "2024-08-16", "--json")
+			if asJSON.code != 0 || asJSON.stderr != "" {
+				c.Fatalf("news read --json got %+v", asJSON)
+			}
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(asJSON.stdout), &obj); err != nil || obj["slug"] != "2024-08-16" {
+				c.Fatalf("news read --json invalid: %v (%s)", err, asJSON.stdout)
 			}
 		})
 

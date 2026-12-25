@@ -3,6 +3,7 @@
     {
       "cases": [
         {
+          "name": "auto",
           "params": {
             "mode": "auto"
           },
@@ -54,6 +55,7 @@
           ]
         },
         {
+          "name": "legacy",
           "params": {
             "mode": "legacy"
           },
@@ -123,6 +125,7 @@
     {
       "cases": [
         {
+          "name": "credentialed-url",
           "params": {
             "case": "credentialed-url"
           },
@@ -132,6 +135,7 @@
           "steps": []
         },
         {
+          "name": "invalid-url",
           "params": {
             "case": "invalid-url"
           },
@@ -141,6 +145,7 @@
           "steps": []
         },
         {
+          "name": "unreachable",
           "params": {
             "case": "unreachable"
           },
@@ -217,6 +222,7 @@
     {
       "cases": [
         {
+          "name": "--json mcp",
           "params": {
             "invocation": "--json mcp"
           },
@@ -226,6 +232,7 @@
           "steps": []
         },
         {
+          "name": "mcp --json",
           "params": {
             "invocation": "mcp --json"
           },

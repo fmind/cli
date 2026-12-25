@@ -1,6 +1,7 @@
 package render
 
 import (
+	"bytes"
 	"fmt"
 	"html"
 	"slices"
@@ -12,7 +13,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/fmind/cli/v7/internal/api"
+	"github.com/fmind/cli/v8/internal/api"
 )
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -31,11 +32,13 @@ var codeKeywords = map[string]bool{
 }
 
 func renderMarkdown(source string, opts Options) (string, error) {
-	scanBudget := api.MaxBytes
-	return renderMarkdownBudget(source, opts, api.MaxBytes, &scanBudget)
+	limit := effectiveMaxBytes(opts.MaxBytes)
+	scanBudget := limit
+	return renderMarkdownBudget(source, opts, limit, &scanBudget)
 }
 
 func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *int) (string, error) {
+	limit := effectiveMaxBytes(opts.MaxBytes)
 	if opts.Width <= 0 {
 		opts.Width = 80
 	}
@@ -49,7 +52,7 @@ func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *i
 	source = strings.ReplaceAll(source, "\r\n", "\n")
 	srcBytes := []byte(source)
 	doc := mdParser.Parser().Parse(text.NewReader(srcBytes))
-	if err := checkASTControls(doc, srcBytes, scanBudget); err != nil {
+	if err := checkASTControls(doc, srcBytes, scanBudget, limit); err != nil {
 		return "", err
 	}
 	r := &mdRenderer{
@@ -60,30 +63,37 @@ func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *i
 	}
 	r.renderBlocks(doc, "")
 	if r.overflow {
-		return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+		return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", limit)}
 	}
 	return strings.TrimRight(r.out.String(), "\n"), nil
 }
 
 // checkASTControls rejects deeply nested Markdown ASTs, excessive expanded link/text byte scans,
 // and HTML entities decoded into terminal, CR, or bidi control characters in non-code nodes.
-func checkASTControls(doc ast.Node, src []byte, remaining *int) error {
-	checker := &astChecker{src: src, remaining: remaining}
+func checkASTControls(doc ast.Node, src []byte, remaining *int, limit int) error {
+	checker := &astChecker{src: src, remaining: remaining, limit: limit}
 	return checker.checkNode(doc, 0)
 }
 
 type astChecker struct {
 	src       []byte
 	remaining *int
+	limit     int
 }
 
 func (c *astChecker) checkBytes(b []byte) error {
 	*c.remaining -= len(b)
 	if *c.remaining < 0 {
-		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", api.MaxBytes)}
+		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", c.limit)}
 	}
-	unescaped := html.UnescapeString(string(b))
-	if strings.ContainsRune(unescaped, '\r') || api.HasControlChars(unescaped) {
+	if bytes.IndexByte(b, '&') >= 0 {
+		unescaped := html.UnescapeString(string(b))
+		if strings.ContainsRune(unescaped, '\r') || api.HasControlChars(unescaped) {
+			return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+		}
+		return nil
+	}
+	if bytes.IndexByte(b, '\r') >= 0 || api.HasControlChars(string(b)) {
 		return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
 	}
 	return nil
@@ -167,7 +177,7 @@ func (r *mdRenderer) writeString(s string) {
 	r.out.WriteString(s)
 }
 
-func (r *mdRenderer) writeByte(c byte) {
+func (r *mdRenderer) writeNewline() {
 	if r.overflow {
 		return
 	}
@@ -175,7 +185,7 @@ func (r *mdRenderer) writeByte(c byte) {
 		r.overflow = true
 		return
 	}
-	r.out.WriteByte(c)
+	r.out.WriteByte('\n')
 }
 
 func (r *mdRenderer) writeBuf(b *strings.Builder, s string) {
@@ -200,7 +210,7 @@ func (r *mdRenderer) renderBlocks(parent ast.Node, prefix string) {
 			if prefix != "" {
 				r.writeString(strings.TrimRight(prefix, " "))
 			}
-			r.writeByte('\n')
+			r.writeNewline()
 		}
 		first = false
 		r.renderBlock(child, prefix)
@@ -213,14 +223,20 @@ func (r *mdRenderer) renderBlock(node ast.Node, prefix string) {
 	}
 	switch n := node.(type) {
 	case *ast.Heading:
-		txt := r.inlineText(n, false)
-		line := strings.Repeat("#", n.Level) + " " + txt
+		before := r.tempBytes
+		var b strings.Builder
+		code := ansiBold
 		if n.Level <= 2 {
-			line = accent(txt, r.colored)
-		} else {
-			line = bold(line, r.colored)
+			code = ansiAccent
 		}
-		r.writeString(prefix + line + "\n")
+		r.writeStyled(&b, code, func(dst *strings.Builder) {
+			if n.Level > 2 {
+				r.writeBuf(dst, strings.Repeat("#", n.Level)+" ")
+			}
+			r.writeInlineChildren(dst, n, false)
+		})
+		r.tempBytes = before
+		r.writePrefixedLines(b.String(), prefix)
 	case *ast.Paragraph, *ast.TextBlock:
 		txt := r.inlineText(n, true)
 		avail := max(20, r.width-len([]rune(prefix)))
@@ -283,7 +299,7 @@ func (r *mdRenderer) renderList(n *ast.List, prefix string) {
 				if prefix != "" {
 					r.writeString(strings.TrimRight(prefix, " "))
 				}
-				r.writeByte('\n')
+				r.writeNewline()
 			} else {
 				r.writeString(indent + line + "\n")
 			}
@@ -357,23 +373,60 @@ func isIdentPart(b byte) bool {
 	return isIdentStart(b) || (b >= '0' && b <= '9')
 }
 
+func (r *mdRenderer) writePrefixedLines(content, prefix string) {
+	if !strings.ContainsRune(content, '\n') {
+		r.writeString(prefix + content + "\n")
+		return
+	}
+	var active []string
+	for line := range strings.SplitSeq(content, "\n") {
+		if r.overflow {
+			return
+		}
+		if line == "" {
+			if prefix != "" {
+				r.writeString(strings.TrimRight(prefix, " "))
+			}
+			r.writeNewline()
+			continue
+		}
+		r.writeString(prefix + strings.Join(active, "") + line)
+		active = updateSGR(active, line)
+		if len(active) > 0 {
+			r.writeString(ansiReset)
+		}
+		r.writeNewline()
+	}
+}
+
 func (r *mdRenderer) renderTable(tbl *east.Table, prefix string) {
 	for row := tbl.FirstChild(); row != nil; row = row.NextSibling() {
 		if r.overflow {
 			return
 		}
-		var cells []string
-		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			if r.overflow {
-				return
+		before := r.tempBytes
+		writeRow := func(dst *strings.Builder) {
+			first := true
+			for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
+				if r.overflow {
+					return
+				}
+				if !first {
+					r.writeBuf(dst, " | ")
+				}
+				first = false
+				cellText := strings.ReplaceAll(r.inlineText(cell, false), "\n", " ")
+				r.writeBuf(dst, cellText)
 			}
-			cells = append(cells, r.inlineText(cell, false))
 		}
-		line := strings.Join(cells, " | ")
+		var b strings.Builder
 		if _, isHeader := row.(*east.TableHeader); isHeader {
-			line = bold(line, r.colored)
+			r.writeStyled(&b, ansiBold, writeRow)
+		} else {
+			writeRow(&b)
 		}
-		r.writeString(prefix + line + "\n")
+		r.tempBytes = before
+		r.writeString(prefix + b.String() + "\n")
 	}
 }
 

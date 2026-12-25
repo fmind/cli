@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/fmind/cli/v7/internal/api"
-	"github.com/fmind/cli/v7/internal/render"
+	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v8/internal/render"
 )
 
 type errorEnvelope struct {
@@ -59,9 +59,9 @@ func emitJSON(w io.Writer, payload any) error {
 		err error
 	)
 	if isInteractiveTTY(w) {
-		raw, err = json.Marshal(payload, jsontext.WithIndent("  "))
+		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.WithIndent("  "))
 	} else {
-		raw, err = json.Marshal(payload)
+		raw, err = json.Marshal(payload, json.Deterministic(true))
 	}
 	if err != nil {
 		return err

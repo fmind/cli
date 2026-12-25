@@ -19,11 +19,19 @@ func main() {
 }
 
 func run() error {
-	path := filepath.Join("fixture", "profile.json")
+	profilePath := filepath.Join("fixture", "profile.json")
 	if len(os.Args) > 1 {
-		path = os.Args[1]
+		profilePath = os.Args[1]
 	}
-	payload, err := os.ReadFile(path) //nolint:gosec // local synthetic fixture path passed by demo.tape
+	newsPath := filepath.Join(filepath.Dir(profilePath), "news.json")
+	if len(os.Args) > 2 {
+		newsPath = os.Args[2]
+	}
+	profilePayload, err := os.ReadFile(profilePath) //nolint:gosec // local synthetic fixture path passed by demo.tape
+	if err != nil {
+		return err
+	}
+	newsPayload, err := os.ReadFile(newsPath) //nolint:gosec // local synthetic fixture path passed by demo.tape
 	if err != nil {
 		return err
 	}
@@ -43,7 +51,12 @@ func run() error {
 	mux.HandleFunc("/api/profile", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(payload)
+		_, _ = w.Write(profilePayload)
+	})
+	mux.HandleFunc("/api/news", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(newsPayload)
 	})
 	srv := &http.Server{
 		Handler:           mux,

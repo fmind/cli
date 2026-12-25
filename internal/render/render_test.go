@@ -7,8 +7,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/fmind/cli/v7/internal/api"
-	"github.com/fmind/cli/v7/internal/render"
+	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v8/internal/render"
 )
 
 func sampleProfile() *api.Profile {
@@ -337,10 +337,13 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.Community(doc, opts); !strings.Contains(out, "Example Foundation") {
 		t.Fatalf("Community = %q", out)
 	}
-	if out := render.Projects(api.ProjectsPayload{OpenSource: doc.OpenSource, YoutubeSeries: doc.YoutubeSeries}, "1/1 open source · 1/1 video series", opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") || !strings.HasSuffix(out, "1/1 open source · 1/1 video series") {
+	if out := render.Profile(doc, opts); !strings.Contains(out, "SECTIONS") || !strings.Contains(out, "1 articles") || !strings.Contains(out, "fmind profile --json") {
+		t.Fatalf("Profile = %q", out)
+	}
+	if out := render.Projects(doc, opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") {
 		t.Fatalf("Projects = %q", out)
 	}
-	if out := render.Tags(doc, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
+	if out := render.Tags(doc, map[string]int{"agent": 1}, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
 		t.Fatalf("Tags = %q", out)
 	}
 	if out := render.Papers(doc, opts); !strings.Contains(out, "PUBLICATIONS") || !strings.Contains(out, "Slides") || !strings.Contains(out, "https://example.test/code") {
@@ -360,12 +363,14 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	}
 	editions := []api.NewsEdition{
 		{
-			Title: "August 16, 2024",
-			URL:   "https://example.test/news/2024-08-16/",
-			Items: []api.NewsItem{{Title: "Agents", Description: "Release.", URL: "https://agents.example/a"}},
+			Slug:        "2024-08-16",
+			Title:       "August 16, 2024",
+			Description: "Daily briefing.",
+			URL:         "https://example.test/news/2024-08-16/",
+			Items:       []api.NewsItem{{Title: "Agents", Description: "Release.", URL: "https://agents.example/a", Medium: "article", Categories: []string{"agents", "security"}}},
 		},
 	}
-	if out := render.News(editions, "1 shown", "https://example.test/news/", opts); !strings.Contains(out, "August 16, 2024") || !strings.Contains(out, "1 shown") {
+	if out := render.News(editions, "1 shown", "https://example.test/news/", opts); !strings.Contains(out, "August 16, 2024") || !strings.Contains(out, "Daily briefing.") || !strings.Contains(out, "fmind news read") || !strings.Contains(out, "[article]") || !strings.Contains(out, "agents  security") || !strings.Contains(out, "1 shown") {
 		t.Fatalf("News = %q", out)
 	}
 	if out := render.News(editions, "", "", render.Options{}); strings.HasSuffix(out, "\n") {
@@ -379,7 +384,7 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.Skills(empty, opts); out != "no expertise published" {
 		t.Fatalf("empty Skills = %q", out)
 	}
-	if out := render.Projects(api.ProjectsPayload{}, "", opts); out != "no project published" {
+	if out := render.Projects(empty, opts); out != "no project published" {
 		t.Fatalf("empty Projects = %q", out)
 	}
 	if got := render.Dim("hint", true); got != "\x1b[2mhint\x1b[0m" {
@@ -558,28 +563,107 @@ func TestMarkdownControlAndBudgetHardening(t *testing.T) {
 		}
 	}
 
-	// Link-reference amplification must fail closed at api.MaxBytes inside checkASTControls.
-	refDef := "[a]: https://example.test/" + strings.Repeat("x", 64*1024) + "\n\n"
-	bomb := refDef + strings.Repeat("[a] ", 140)
-	if _, err := render.ArticleBody(bomb, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+	// Link-reference amplification must fail closed at Options.MaxBytes inside checkASTControls.
+	smallOpts := render.Options{Width: 80, MaxBytes: 4096}
+	refDef := "[a]: https://example.test/" + strings.Repeat("x", 256) + "\n\n"
+	bomb := refDef + strings.Repeat("[a] ", 20)
+	if _, err := render.ArticleBody(bomb, smallOpts); err == nil || !strings.Contains(err.Error(), "exceeded") {
 		t.Fatalf("link-ref amplification bomb got err=%v, want exceeded error", err)
 	}
 
-	// render.About must enforce one cumulative api.MaxBytes budget across biography paragraphs.
-	para := strings.Repeat("a", 1024*1024)
-	bio := make([]string, 9)
+	// render.About must enforce one cumulative MaxBytes budget across biography paragraphs.
+	para := strings.Repeat("a", 1024)
+	bio := make([]string, 5)
 	for i := range bio {
 		bio[i] = para
 	}
-	if _, err := render.About(&api.Profile{Biography: bio}, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+	if _, err := render.About(&api.Profile{Biography: bio}, smallOpts); err == nil || !strings.Contains(err.Error(), "exceeded") {
 		t.Fatalf("About cumulative budget got err=%v, want exceeded error", err)
 	}
 
 	// render.About must also share the AST scan budget across paragraphs holding unrendered image destinations.
-	imgPara := "[a]: https://example.test/" + strings.Repeat("x", 50*1024) + "\n\n" + strings.Repeat("![a]", 90)
+	imgPara := "[a]: https://example.test/" + strings.Repeat("x", 256) + "\n\n" + strings.Repeat("![a]", 10)
 	imgBio := []string{imgPara, imgPara}
-	if _, err := render.About(&api.Profile{Biography: imgBio}, render.Options{Width: 80}); err == nil || !strings.Contains(err.Error(), "exceeded") {
+	if _, err := render.About(&api.Profile{Biography: imgBio}, smallOpts); err == nil || !strings.Contains(err.Error(), "exceeded") {
 		t.Fatalf("About cumulative AST scan budget got err=%v, want exceeded error", err)
+	}
+}
+
+func TestColoredHeadingAndTableHeaderNestedStyles(t *testing.T) {
+	t.Parallel()
+
+	h1Out, err := render.ArticleBody("# Using `fmind` in CI\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("H1 error: %v", err)
+	}
+	wantH1 := "\x1b[1;34mUsing \x1b[34mfmind\x1b[0m\x1b[1;34m in CI\x1b[0m"
+	if h1Out != wantH1 {
+		t.Fatalf("H1 = %q, want %q", h1Out, wantH1)
+	}
+	if _, err := render.Finalize(h1Out); err != nil {
+		t.Fatalf("Finalize H1: %v", err)
+	}
+
+	h3Out, err := render.ArticleBody("### Running *local* checks\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("H3 error: %v", err)
+	}
+	wantH3 := "\x1b[1m### Running \x1b[3mlocal\x1b[0m\x1b[1m checks\x1b[0m"
+	if h3Out != wantH3 {
+		t.Fatalf("H3 = %q, want %q", h3Out, wantH3)
+	}
+	if _, err := render.Finalize(h3Out); err != nil {
+		t.Fatalf("Finalize H3: %v", err)
+	}
+
+	tblOut, err := render.ArticleBody("| Flag | `--json` | Notes |\n| --- | --- | --- |\n| a | b | c |\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("table error: %v", err)
+	}
+	headerLine, _, _ := strings.Cut(tblOut, "\n")
+	wantHeader := "\x1b[1mFlag | \x1b[34m--json\x1b[0m\x1b[1m | Notes\x1b[0m"
+	if headerLine != wantHeader {
+		t.Fatalf("table header = %q, want %q", headerLine, wantHeader)
+	}
+	if _, err := render.Finalize(tblOut); err != nil {
+		t.Fatalf("Finalize table: %v", err)
+	}
+
+	setextOut, err := render.ArticleBody("> Line 1  \n> Line 2\n> ===\n", render.Options{Color: true, Width: 80})
+	if err != nil {
+		t.Fatalf("setext blockquote error: %v", err)
+	}
+	setextLines := strings.Split(setextOut, "\n")
+	if len(setextLines) != 2 {
+		t.Fatalf("setext lines = %d (%q), want 2", len(setextLines), setextOut)
+	}
+	sgrRe := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	for i, line := range setextLines {
+		if !strings.HasPrefix(line, "│ ") {
+			t.Errorf("setext line %d missing blockquote prefix: %q", i, line)
+		}
+		active := false
+		for _, tok := range sgrRe.FindAllString(line, -1) {
+			active = tok != "\x1b[m" && tok != "\x1b[0m"
+		}
+		if active {
+			t.Errorf("setext line %d left ANSI SGR open: %q", i, line)
+		}
+	}
+	if setextLines[0] != "│ \x1b[1;34mLine 1\x1b[0m" || setextLines[1] != "│ \x1b[1;34mLine 2\x1b[0m" {
+		t.Fatalf("setext lines = %q, want reopened accent on both lines", setextLines)
+	}
+	if _, err := render.Finalize(setextOut); err != nil {
+		t.Fatalf("Finalize setext: %v", err)
+	}
+
+	// Regression: headings must restore tempBytes so >50% headings do not trigger false overflow.
+	for _, colored := range []bool{false, true} {
+		longHeading := "# " + strings.Repeat("a", 2500) + "\n\nbody\n"
+		out, err := render.ArticleBody(longHeading, render.Options{Color: colored, Width: 80, MaxBytes: 4096})
+		if err != nil || !strings.Contains(out, "body") {
+			t.Fatalf("long heading (color=%v) got (%d bytes, err=%v), want body rendered", colored, len(out), err)
+		}
 	}
 }
 

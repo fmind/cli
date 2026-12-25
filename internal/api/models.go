@@ -128,12 +128,6 @@ type Tag struct {
 	Description string `json:"description"`
 }
 
-// ProjectsPayload groups open-source repositories and video series.
-type ProjectsPayload struct {
-	OpenSource    []OpenSourceProject `json:"open_source"`
-	YoutubeSeries []YoutubeSeries     `json:"youtube_series"`
-}
-
 // Profile represents the validated /api/profile document. Raw retains unknown upstream fields for --json.
 type Profile struct {
 	Metadata        Metadata            `json:"metadata"`
@@ -172,17 +166,22 @@ type NewsItem struct {
 	URL         string         `json:"url"`
 	Domain      string         `json:"domain"`
 	Description string         `json:"description"`
+	Medium      string         `json:"medium,omitempty"`
+	Categories  []string       `json:"categories,omitempty"`
 	Raw         map[string]any `json:"-"`
 }
 
 // NewsEdition describes a single daily news edition. Raw retains unknown upstream fields for --json.
 type NewsEdition struct {
-	Slug  string         `json:"slug"`
-	Date  string         `json:"date"`
-	Title string         `json:"title"`
-	URL   string         `json:"url"`
-	Items []NewsItem     `json:"items"`
-	Raw   map[string]any `json:"-"`
+	Slug        string         `json:"slug"`
+	Date        string         `json:"date"`
+	Title       string         `json:"title"`
+	Topic       string         `json:"topic,omitempty"`
+	Description string         `json:"description,omitempty"`
+	URL         string         `json:"url"`
+	MarkdownURL string         `json:"markdown_url,omitempty"`
+	Items       []NewsItem     `json:"items"`
+	Raw         map[string]any `json:"-"`
 }
 
 // NewsArchive represents the validated /api/news document. Raw retains unknown upstream fields for --json.

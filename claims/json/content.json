@@ -15,10 +15,6 @@
               "value": 10
             },
             {
-              "key": "projects_default_limit_per_list",
-              "value": 6
-            },
-            {
               "key": "news_default_editions",
               "value": 1
             },
@@ -39,7 +35,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Verify default JSON object counts and metadata for articles, projects, and news"
+              "title": "Verify default JSON object counts and metadata for articles and news"
             },
             {
               "status": "passed",
@@ -57,7 +53,7 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "The articles, projects, and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
+      "summary": "The articles and news commands return bounded default slices and accept explicit --limit values between the minimum and maximum bounds.",
       "tags": [
         "cli",
         "content",
@@ -92,6 +88,14 @@
             },
             {
               "status": "passed",
+              "title": "Filter editions by category and medium and refuse unknown taxonomy values"
+            },
+            {
+              "status": "passed",
+              "title": "Read one edition's Markdown in rendered, raw, and JSON modes"
+            },
+            {
+              "status": "passed",
               "title": "Exit cleanly with an empty-match notice when no news edition matches"
             }
           ]
@@ -106,12 +110,12 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "fmind news returns only the newest edition when unfiltered, searches older editions keeping only links matching all terms, and exits cleanly when nothing matches.",
+      "summary": "fmind news returns only the newest edition when unfiltered, filters by query, category, and medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
       "tags": [
         "cli",
         "content"
       ],
-      "title": "Daily news shows the latest edition by default and filters older editions by query"
+      "title": "Daily news shows the latest edition, filters dynamically, and opens Markdown editions"
     },
     {
       "cases": [

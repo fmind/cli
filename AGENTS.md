@@ -16,11 +16,13 @@ Stateless with no local cache, and no portfolio facts live in this repository (p
 
 - **Install**: `mise run install`
 - **Format**: `mise run format`
-- **Test, claims, and coverage**: `mise run test`
+- **Test and claims check**: `mise run test`
+- **Merged coverage gate**: `mise run coverage`
 - **Focused test**: `TZ=UTC go test -race -count=1 -run TestName ./...`
 - **Regenerate claims**: `mise run claims`
 - **Full gate**: `mise run all`
 - **Vulnerability scan**: `mise run vuln`
+- **Capability audit**: `mise run caps`
 - **Live smoke**: `mise run smoke`
 - **Release**: follow [release](.agents/skills/release/SKILL.md).
 

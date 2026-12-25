@@ -11,5 +11,14 @@ prefilter = '''
 ])
 '''
 
+# Historical synthetic RFC 2606 test URL removed during the Python-to-Go migration.
+filter = '''
+"git.sha" in attributes &&
+attributes["git.sha"] == "2ab645c9fde82aabff8bfe85c1d394a37f402824" &&
+attributes["path"] == "tests/test_api.py" &&
+finding.rule_id == "generic-credential-uri" &&
+finding.line contains "example.test"
+'''
+
 [extend]
 useDefault = true

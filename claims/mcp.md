@@ -10,23 +10,21 @@ Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI bound
 
 ## Overview
 
-| Status        | Claim                                                                                                                                                                             | Source                                      |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| [implemented] | [MCP-BRIDGE: MCP stdio bridge forwards remote tools, resources, prompts, and instructions](#mcp-bridge-mcp-stdio-bridge-forwards-remote-tools-resources-prompts-and-instructions) | [`claim_mcp_test.go`](../claim_mcp_test.go) |
-| [implemented] | [MCP-ERROR: MCP startup failures report a clean error without leaking credentials](#mcp-error-mcp-startup-failures-report-a-clean-error-without-leaking-credentials)              | [`claim_mcp_test.go`](../claim_mcp_test.go) |
-| [implemented] | [MCP-ISOLATION: Per-request upstream MCP errors stay isolated and keep the bridge alive](#mcp-isolation-per-request-upstream-mcp-errors-stay-isolated-and-keep-the-bridge-alive)  | [`claim_mcp_test.go`](../claim_mcp_test.go) |
-| [implemented] | [MCP-NO-JSON: MCP command rejects JSON mode offline in any flag position](#mcp-no-json-mcp-command-rejects-json-mode-offline-in-any-flag-position)                                | [`claim_mcp_test.go`](../claim_mcp_test.go) |
+| Status        | ID                                                                                                      | Title                                                                        | Source                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
+| [implemented] | [MCP-BRIDGE](#mcp-bridge-mcp-stdio-bridge-forwards-remote-tools-resources-prompts-and-instructions)     | MCP stdio bridge forwards remote tools, resources, prompts, and instructions | [`claim_mcp_test.go`](../claim_mcp_test.go) |
+| [implemented] | [MCP-ERROR](#mcp-error-mcp-startup-failures-report-a-clean-error-without-leaking-credentials)           | MCP startup failures report a clean error without leaking credentials        | [`claim_mcp_test.go`](../claim_mcp_test.go) |
+| [implemented] | [MCP-ISOLATION](#mcp-isolation-per-request-upstream-mcp-errors-stay-isolated-and-keep-the-bridge-alive) | Per-request upstream MCP errors stay isolated and keep the bridge alive      | [`claim_mcp_test.go`](../claim_mcp_test.go) |
+| [implemented] | [MCP-NO-JSON](#mcp-no-json-mcp-command-rejects-json-mode-offline-in-any-flag-position)                  | MCP command rejects JSON mode offline in any flag position                   | [`claim_mcp_test.go`](../claim_mcp_test.go) |
 
 ## MCP-BRIDGE: MCP stdio bridge forwards remote tools, resources, prompts, and instructions
 
-Status: [implemented]
-
 Spawning fmind mcp forwards the upstream surface over protocol-only stdio with zero stderr output across auto and legacy MCP protocol modes.
 
-| mode     | Status        |
-| -------- | ------------- |
-| `auto`   | [implemented] |
-| `legacy` | [implemented] |
+| Case   | mode     | Status        |
+| ------ | -------- | ------------- |
+| auto   | `auto`   | [implemented] |
+| legacy | `legacy` | [implemented] |
 
 Steps:
 
@@ -44,31 +42,21 @@ Records:
 - `forwarded_prompts_count`: `1`
 - `stderr_bytes`: `0`
 
-Metadata:
-
-- Source: [`claim_mcp_test.go`](../claim_mcp_test.go)
-- Tags: `mcp`
+Status: [implemented] | Source: [`claim_mcp_test.go`](../claim_mcp_test.go) | Tags: `mcp`
 
 ## MCP-ERROR: MCP startup failures report a clean error without leaking credentials
 
-Status: [implemented]
-
 Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one fmind: stderr line without tracebacks or userinfo.
 
-| case               | Status        |
-| ------------------ | ------------- |
-| `credentialed-url` | [implemented] |
-| `invalid-url`      | [implemented] |
-| `unreachable`      | [implemented] |
+| Case             | case               | Status        |
+| ---------------- | ------------------ | ------------- |
+| credentialed-url | `credentialed-url` | [implemented] |
+| invalid-url      | `invalid-url`      | [implemented] |
+| unreachable      | `unreachable`      | [implemented] |
 
-Metadata:
-
-- Source: [`claim_mcp_test.go`](../claim_mcp_test.go)
-- Tags: `mcp` `security`
+Status: [implemented] | Source: [`claim_mcp_test.go`](../claim_mcp_test.go) | Tags: `mcp` `security`
 
 ## MCP-ISOLATION: Per-request upstream MCP errors stay isolated and keep the bridge alive
-
-Status: [implemented]
 
 Failing tool or resource calls return protocol errors to the client without crashing the stdio session or polluting stderr.
 
@@ -83,23 +71,15 @@ Records:
 - `survives_resource_error`: `true`
 - `stderr_bytes`: `0`
 
-Metadata:
-
-- Source: [`claim_mcp_test.go`](../claim_mcp_test.go)
-- Tags: `mcp` `security`
+Status: [implemented] | Source: [`claim_mcp_test.go`](../claim_mcp_test.go) | Tags: `mcp` `security`
 
 ## MCP-NO-JSON: MCP command rejects JSON mode offline in any flag position
 
-Status: [implemented]
-
 Because fmind mcp owns stdout for JSON-RPC, passing --json before or after mcp exits with code 2, empty stdout, and zero tracebacks without touching the origin.
 
-| invocation   | Status        |
-| ------------ | ------------- |
-| `--json mcp` | [implemented] |
-| `mcp --json` | [implemented] |
+| Case       | invocation   | Status        |
+| ---------- | ------------ | ------------- |
+| --json mcp | `--json mcp` | [implemented] |
+| mcp --json | `mcp --json` | [implemented] |
 
-Metadata:
-
-- Source: [`claim_mcp_test.go`](../claim_mcp_test.go)
-- Tags: `cli` `mcp`
+Status: [implemented] | Source: [`claim_mcp_test.go`](../claim_mcp_test.go) | Tags: `cli` `mcp`

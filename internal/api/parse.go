@@ -18,6 +18,44 @@ var documents = map[string]string{
 	"news":    "news archive",
 }
 
+// ProfileSection selects which /api/profile sections to validate and decode.
+type ProfileSection uint32
+
+const (
+	// SectionMetadata selects metadata.
+	SectionMetadata ProfileSection = 1 << iota
+	// SectionBiography selects biography.
+	SectionBiography
+	// SectionExpertise selects expertise.
+	SectionExpertise
+	// SectionExperience selects experience.
+	SectionExperience
+	// SectionLeadership selects leadership.
+	SectionLeadership
+	// SectionCertifications selects certifications.
+	SectionCertifications
+	// SectionSpecializations selects specializations.
+	SectionSpecializations
+	// SectionThesis selects thesis.
+	SectionThesis
+	// SectionPapers selects papers.
+	SectionPapers
+	// SectionOpenSource selects open_source.
+	SectionOpenSource
+	// SectionYoutubeSeries selects youtube_series.
+	SectionYoutubeSeries
+	// SectionSitePages selects site_pages.
+	SectionSitePages
+	// SectionArticles selects articles.
+	SectionArticles
+	// SectionServices selects services.
+	SectionServices
+	// SectionTags selects tags.
+	SectionTags
+	// SectionAll selects every /api/profile section.
+	SectionAll = (1 << iota) - 1
+)
+
 func invalidErr(path string) error {
 	name := path
 	if i := strings.IndexAny(name, ".["); i >= 0 {
@@ -229,6 +267,17 @@ func (r *objReader) strings(key string) []string {
 	return out
 }
 
+func (r *objReader) optStrings(key string) []string {
+	if r.err != nil {
+		return nil
+	}
+	v, ok := r.m[key]
+	if !ok || v == nil {
+		return nil
+	}
+	return r.strings(key)
+}
+
 func (r *objReader) obj(key string) objReader {
 	if r.err != nil {
 		return objReader{err: r.err}
@@ -292,34 +341,69 @@ func readOptionalSlice[T any](r *objReader, key string, fn func(*objReader) (T, 
 	return decodeSliceObjects(r, r.field(key), v, fn)
 }
 
-// ParseProfile decodes, safety-checks, and validates a /api/profile JSON payload.
+// ParseProfile decodes, safety-checks, and validates all sections of a /api/profile JSON payload.
 func ParseProfile(payload []byte) (*Profile, error) {
+	return ParseProfileSections(payload, SectionAll)
+}
+
+// ParseProfileSections enforces global JSON safety limits (UTF-8, single object, MaxDepth, finite numbers)
+// and validates only the requested profile sections (defaulting to SectionAll when sections == 0).
+func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, error) {
 	root, err := parseJSONDoc(payload, "profile")
 	if err != nil {
 		return nil, err
 	}
-	r := objReader{m: root, path: "profile"}
-	meta, err := parseMetadata(r.obj("metadata"))
-	if err != nil {
-		return nil, err
+	if sections == 0 {
+		sections = SectionAll
 	}
-	profile := &Profile{
-		Metadata:        meta,
-		Biography:       r.strings("biography"),
-		Expertise:       readSlice(&r, "expertise", parseExpertise),
-		Experience:      readSlice(&r, "experience", parseExperience),
-		Leadership:      readSlice(&r, "leadership", parseLeadership),
-		Certifications:  readSlice(&r, "certifications", parseCertification),
-		Specializations: readSlice(&r, "specializations", parseSpecialization),
-		Thesis:          parseThesis(r.obj("thesis"), &r),
-		Papers:          readSlice(&r, "papers", parsePaper),
-		OpenSource:      readSlice(&r, "open_source", parseOpenSource),
-		YoutubeSeries:   readSlice(&r, "youtube_series", parseYoutubeSeries),
-		SitePages:       readSlice(&r, "site_pages", parseSitePage),
-		Articles:        readSlice(&r, "articles", parseArticle),
-		Services:        readSlice(&r, "services", parseService),
-		Tags:            readSlice(&r, "tags", parseTag),
-		Raw:             root,
+	r := objReader{m: root, path: "profile"}
+	profile := &Profile{Raw: root}
+	if sections&SectionMetadata != 0 {
+		meta, metaErr := parseMetadata(r.obj("metadata"))
+		r.fail(metaErr)
+		profile.Metadata = meta
+	}
+	if sections&SectionBiography != 0 {
+		profile.Biography = r.strings("biography")
+	}
+	if sections&SectionExpertise != 0 {
+		profile.Expertise = readSlice(&r, "expertise", parseExpertise)
+	}
+	if sections&SectionExperience != 0 {
+		profile.Experience = readSlice(&r, "experience", parseExperience)
+	}
+	if sections&SectionLeadership != 0 {
+		profile.Leadership = readSlice(&r, "leadership", parseLeadership)
+	}
+	if sections&SectionCertifications != 0 {
+		profile.Certifications = readSlice(&r, "certifications", parseCertification)
+	}
+	if sections&SectionSpecializations != 0 {
+		profile.Specializations = readSlice(&r, "specializations", parseSpecialization)
+	}
+	if sections&SectionThesis != 0 {
+		profile.Thesis = parseThesis(r.obj("thesis"), &r)
+	}
+	if sections&SectionPapers != 0 {
+		profile.Papers = readSlice(&r, "papers", parsePaper)
+	}
+	if sections&SectionOpenSource != 0 {
+		profile.OpenSource = readSlice(&r, "open_source", parseOpenSource)
+	}
+	if sections&SectionYoutubeSeries != 0 {
+		profile.YoutubeSeries = readSlice(&r, "youtube_series", parseYoutubeSeries)
+	}
+	if sections&SectionSitePages != 0 {
+		profile.SitePages = readSlice(&r, "site_pages", parseSitePage)
+	}
+	if sections&SectionArticles != 0 {
+		profile.Articles = readSlice(&r, "articles", parseArticle)
+	}
+	if sections&SectionServices != 0 {
+		profile.Services = readSlice(&r, "services", parseService)
+	}
+	if sections&SectionTags != 0 {
+		profile.Tags = readSlice(&r, "tags", parseTag)
 	}
 	if r.err != nil {
 		return nil, r.err
@@ -478,12 +562,15 @@ func ParseNews(payload []byte) (*NewsArchive, error) {
 
 func parseNewsEdition(r *objReader) (NewsEdition, error) {
 	return NewsEdition{
-		Slug:  r.str("slug"),
-		Date:  r.str("date"),
-		Title: r.str("title"),
-		URL:   r.str("url"),
-		Items: readSlice(r, "items", parseNewsItem),
-		Raw:   r.m,
+		Slug:        r.str("slug"),
+		Date:        r.str("date"),
+		Title:       r.str("title"),
+		Topic:       r.optStr("topic"),
+		Description: r.optStr("description"),
+		URL:         r.str("url"),
+		MarkdownURL: r.optStr("markdown_url"),
+		Items:       readSlice(r, "items", parseNewsItem),
+		Raw:         r.m,
 	}, r.err
 }
 
@@ -493,6 +580,8 @@ func parseNewsItem(r *objReader) (NewsItem, error) {
 		URL:         r.str("url"),
 		Domain:      r.str("domain"),
 		Description: r.str("description"),
+		Medium:      r.optStr("medium"),
+		Categories:  r.optStrings("categories"),
 		Raw:         r.m,
 	}, r.err
 }
@@ -513,13 +602,18 @@ func ParseMarkdown(payload []byte) (string, error) {
 	return text, nil
 }
 
-// LoadProfile fetches and validates the live portfolio document.
+// LoadProfile fetches and validates all sections of the live portfolio document.
 func (c *Client) LoadProfile(ctx context.Context) (*Profile, error) {
+	return c.LoadProfileSections(ctx, SectionAll)
+}
+
+// LoadProfileSections fetches the live portfolio document and validates only the requested sections.
+func (c *Client) LoadProfileSections(ctx context.Context, sections ProfileSection) (*Profile, error) {
 	data, err := c.Download(ctx, c.profileURL, "application/json")
 	if err != nil {
 		return nil, err
 	}
-	return ParseProfile(data)
+	return ParseProfileSections(data, sections)
 }
 
 // LoadNews fetches and validates the live daily news archive.
@@ -538,6 +632,19 @@ func (c *Client) LoadNews(ctx context.Context) (*NewsArchive, error) {
 // LoadArticle fetches and validates one published article's Markdown source.
 func (c *Client) LoadArticle(ctx context.Context, slug string) (string, error) {
 	u, err := ArticleURL(c.profileURL, slug)
+	if err != nil {
+		return "", err
+	}
+	data, err := c.Download(ctx, u, "text/markdown")
+	if err != nil {
+		return "", err
+	}
+	return ParseMarkdown(data)
+}
+
+// LoadNewsMarkdown fetches and validates one news edition's Markdown source from a safe same-origin URL.
+func (c *Client) LoadNewsMarkdown(ctx context.Context, edition NewsEdition) (string, error) {
+	u, err := NewsMarkdownURL(c.profileURL, edition)
 	if err != nil {
 		return "", err
 	}

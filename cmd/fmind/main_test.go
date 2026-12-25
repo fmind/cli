@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func buildTestBinary(t *testing.T, extraArgs ...string) string {
+func buildTestBinary(t *testing.T, coverPkg string, extraArgs ...string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fmind")
 	if runtime.GOOS == "windows" {
@@ -24,7 +24,7 @@ func buildTestBinary(t *testing.T, extraArgs ...string) string {
 	}
 	args := []string{"build"}
 	if strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != "" {
-		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...")
+		args = append(args, "-cover", "-covermode=atomic", "-coverpkg="+coverPkg)
 	}
 	args = append(args, extraArgs...)
 	args = append(args, "-o", bin, ".")
@@ -51,7 +51,7 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 		}
 	}
 	if covDir := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")); covDir != "" {
-		runDir, err := os.MkdirTemp(covDir, "main-*") //nolint:usetesting // must persist inside FMIND_TEST_GOCOVERDIR until go-claims cover merges it
+		runDir, err := os.MkdirTemp(covDir, "main-*") //nolint:usetesting // must persist inside FMIND_TEST_GOCOVERDIR until internal/covcheck merges it
 		if err != nil {
 			t.Fatalf("create GOCOVERDIR subdir: %v", err)
 		}
@@ -63,7 +63,7 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 func TestCLIBinary(t *testing.T) {
 	t.Parallel()
 
-	bin := buildTestBinary(t, "-buildvcs=false")
+	bin := buildTestBinary(t, "./cmd/...,./internal/...", "-buildvcs=false")
 
 	verCmd := exec.CommandContext(t.Context(), bin, "--version")
 	verCmd.Env = cleanBinEnv(t)
@@ -74,7 +74,7 @@ func TestCLIBinary(t *testing.T) {
 		t.Fatalf("--version = (%q, %q, %v), want 'fmind dev'", ver, verErr.String(), err)
 	}
 
-	stampedBin := buildTestBinary(t, "-ldflags", "-X main.version=v7.1.2")
+	stampedBin := buildTestBinary(t, "./cmd/fmind", "-ldflags", "-X main.version=v7.1.2")
 	stampCmd := exec.CommandContext(t.Context(), stampedBin, "--version")
 	stampCmd.Env = cleanBinEnv(t)
 	stampOut, err := stampCmd.Output()
