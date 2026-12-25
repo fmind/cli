@@ -269,6 +269,10 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"unknown arg before --json and bad flag uses JSON", []string{"bogus", "--json", "--unknown"}, true, "usage_error"},
 		{"root --no-color rejected on mcp", []string{"--no-color", "mcp"}, false, "fmind: "},
 		{"root --color rejected on mcp", []string{"--color=always", "mcp"}, false, "fmind: "},
+		{"root --json rejected on completion", []string{"--json", "completion", "bash"}, false, "fmind: "},
+		{"root --no-color rejected on completion", []string{"--no-color", "completion", "bash"}, false, "fmind: "},
+		{"root --color rejected on completion", []string{"--color=always", "completion", "bash"}, false, "fmind: "},
+		{"root --json rejected on completion without shell", []string{"--json", "completion"}, false, "fmind: "},
 	} {
 		code, out, errOut = runCLI(t, tc.args...)
 		if code != 2 || out != "" {

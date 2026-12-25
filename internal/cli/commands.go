@@ -47,13 +47,46 @@ func dataFlags() []cli.Flag {
 	}
 }
 
+func isNonJSONCommand(c *cli.Command) bool {
+	if c == c.Root() {
+		first := c.Args().First()
+		if first == "completion" || first == "help" {
+			return true
+		}
+	}
+	return c.Name == "mcp" || c.Name == "completion" || c.Name == "help" || c.Bool("version")
+}
+
+func validateRootBefore(ctx context.Context, c *cli.Command, env *runEnv) (context.Context, error) {
+	if c.Bool("version") {
+		if c.Args().Len() > 0 {
+			return ctx, cli.Exit(fmt.Errorf("unexpected argument with --version: %s", c.Args().First()), exitUsage)
+		}
+		if c.Bool("json") {
+			return ctx, cli.Exit(errors.New("--json cannot be used with --version"), exitUsage)
+		}
+		if err := writeOut(env.stdout, fmt.Sprintf("fmind %s\n", env.version)); err != nil {
+			return ctx, err
+		}
+		return ctx, errVersionPrinted
+	}
+	if c.Args().First() == "completion" {
+		if c.IsSet("json") {
+			return ctx, cli.Exit(errors.New("completion outputs shell scripts; --json applies to portfolio commands"), exitUsage)
+		}
+		if c.IsSet("color") || c.IsSet("no-color") {
+			return ctx, cli.Exit(errors.New("completion outputs shell scripts; --color applies to portfolio commands"), exitUsage)
+		}
+	}
+	return ctx, nil
+}
+
 func newRootCommand(env *runEnv, flags *runFlags) *cli.Command {
 	capture := func(c *cli.Command) {
 		if c == nil || flags == nil {
 			return
 		}
-		nonJSON := c.Name == "mcp" || c.Name == "completion" || c.Name == "help" || c.Bool("version")
-		flags.asJSON = !nonJSON && effectiveBool(c, "json")
+		flags.asJSON = !isNonJSONCommand(c) && effectiveBool(c, "json")
 	}
 	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 		return cli.Exit(err, exitUsage)
@@ -94,19 +127,7 @@ func newRootCommand(env *runEnv, flags *runFlags) *cli.Command {
 			},
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			if c.Bool("version") {
-				if c.Args().Len() > 0 {
-					return ctx, cli.Exit(fmt.Errorf("unexpected argument with --version: %s", c.Args().First()), exitUsage)
-				}
-				if c.Bool("json") {
-					return ctx, cli.Exit(errors.New("--json cannot be used with --version"), exitUsage)
-				}
-				if err := writeOut(env.stdout, fmt.Sprintf("fmind %s\n", env.version)); err != nil {
-					return ctx, err
-				}
-				return ctx, errVersionPrinted
-			}
-			return ctx, nil
+			return validateRootBefore(ctx, c, env)
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() > 0 {
