@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -109,8 +110,12 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	if code != 0 || strings.TrimSpace(out) != "fmind 7.0.0" || errOut != "" {
 		t.Fatalf("version got (%d, %q, %q)", code, out, errOut)
 	}
+	envHint := "[$FMIND_PROFILE_URL]"
+	if runtime.GOOS == "windows" {
+		envHint = "[%FMIND_PROFILE_URL%]"
+	}
 	code, out, errOut = runCLI(t, "--help")
-	if code != 0 || !strings.Contains(out, "whoami") || !strings.Contains(out, "profile") || !strings.Contains(out, "mcp") || !strings.Contains(out, "--timeout") || !strings.Contains(out, "--profile-url") || !strings.Contains(out, "$FMIND_PROFILE_URL") || errOut != "" {
+	if code != 0 || !strings.Contains(out, "whoami") || !strings.Contains(out, "profile") || !strings.Contains(out, "mcp") || !strings.Contains(out, "--timeout") || !strings.Contains(out, "--profile-url") || !strings.Contains(out, envHint) || errOut != "" {
 		t.Fatalf("help got (%d, %q, %q)", code, out, errOut)
 	}
 	for _, sec := range [][]string{
@@ -145,8 +150,8 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	if strings.Contains(mcpOpts, "--json") || strings.Contains(mcpOpts, "--color") {
 		t.Fatalf("mcp --help must not advertise --json or --color flags:\n%s", mcpHelp)
 	}
-	if !strings.Contains(mcpOpts, "--profile-url") || !strings.Contains(mcpOpts, "$FMIND_PROFILE_URL") {
-		t.Fatalf("mcp --help missing --profile-url / $FMIND_PROFILE_URL:\n%s", mcpHelp)
+	if !strings.Contains(mcpOpts, "--profile-url") || !strings.Contains(mcpOpts, envHint) {
+		t.Fatalf("mcp --help missing --profile-url / %s:\n%s", envHint, mcpHelp)
 	}
 	_, newsReadHelp, _ := runCLI(t, "news", "read", "--help")
 	_, newsReadOpts, _ := strings.Cut(newsReadHelp, "OPTIONS:")
