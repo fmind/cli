@@ -28,10 +28,10 @@ GOTOOLCHAIN = "local"
 [tools]
 arbitre = { version = "3.1.0", os = ["linux", "macos"] }
 betterleaks = { version = "2.0.3", os = ["linux", "macos"] }
-dprint = { version = "0.67.1", os = ["linux", "macos"] }
+dprint = { version = "0.67.2", os = ["linux", "macos"] }
 go = "1.27.5"
 golangci-lint = { version = "2.16.0", os = ["linux", "macos"] }
-goreleaser = { version = "2.20.6", os = ["linux", "macos"] }
+goreleaser = { version = "2.20.7", os = ["linux", "macos"] }
 gotestsum = "1.13.0"
 lefthook = { version = "2.3.3", os = ["linux", "macos"] }
 lychee = { version = "0.24.2", os = ["linux", "macos"] }
@@ -98,11 +98,13 @@ run = "go tool go-claims cover -exclude /internal/smoke -blackbox-env FMIND_TEST
 
 [tasks.upgrade]
 description = "Upgrade Go deps, Go tools, mise pins, GitHub Actions SHAs, and dprint plugins"
+shell = "bash -c"
 run = [
   "go get -u ./...",
   "go get -u tool",
   "go mod tidy",
-  "dot tool mise upgrade",
+  "set -eu; specs=$(mise outdated --bump --no-global --json | jq -r 'to_entries[] | \"\\(.key)@\\(.value.bump // .value.latest)\"'); [ -z \"$specs\" ] || { mise lock --yes $specs && mise install; }",
+  "dot tool mise audit",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]
