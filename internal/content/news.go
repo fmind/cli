@@ -86,7 +86,7 @@ func filterEditionItems(ed api.NewsEdition, terms []string, wantCat, wantMed str
 	if len(items) != len(ed.Items) {
 		rawCopy := maps.Clone(ed.Raw)
 		if rawCopy == nil {
-			rawCopy = make(map[string]any)
+			rawCopy = make(map[string]any) //allow:dynamic-map forward-compatible /api/news JSON passthrough
 		}
 		rawItems := make([]any, len(items))
 		for i, it := range items {

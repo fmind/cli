@@ -64,7 +64,7 @@ func invalidErr(path string) error {
 	return &Error{Msg: fmt.Sprintf("the %s endpoint returned an invalid %s at %s", name, documents[name], path)}
 }
 
-func parseJSONDoc(payload []byte, name string) (map[string]any, error) {
+func parseJSONDoc(payload []byte, name string) (map[string]any, error) { //allow:dynamic-map forward-compatible /api/profile JSON parser
 	if !utf8.Valid(payload) {
 		return nil, &Error{Msg: fmt.Sprintf("the %s endpoint did not return JSON", name)}
 	}
@@ -76,7 +76,7 @@ func parseJSONDoc(payload []byte, name string) (map[string]any, error) {
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, &Error{Msg: fmt.Sprintf("the %s endpoint did not return JSON", name)}
 	}
-	obj, ok := val.(map[string]any)
+	obj, ok := val.(map[string]any) //allow:dynamic-map forward-compatible /api/profile JSON parser
 	if !ok {
 		return nil, invalidErr(name)
 	}
@@ -119,8 +119,8 @@ func decodeJSONValue(dec *jsontext.Decoder, depth int, name string) (any, error)
 	}
 }
 
-func decodeJSONObject(dec *jsontext.Decoder, depth int, name string) (map[string]any, error) {
-	obj := make(map[string]any)
+func decodeJSONObject(dec *jsontext.Decoder, depth int, name string) (map[string]any, error) { //allow:dynamic-map forward-compatible /api/profile JSON parser
+	obj := make(map[string]any) //allow:dynamic-map forward-compatible /api/profile JSON parser
 	for dec.PeekKind() != '}' {
 		keyTok, err := dec.ReadToken()
 		if err != nil || keyTok.Kind() != '"' {
@@ -167,7 +167,7 @@ func checkString(v any, path string) (string, error) {
 
 // objReader walks a JSON object recording the first validation error so callers stay linear.
 type objReader struct {
-	m    map[string]any
+	m    map[string]any //allow:dynamic-map forward-compatible /api/profile JSON reader
 	path string
 	err  error
 }
@@ -283,7 +283,7 @@ func (r *objReader) obj(key string) objReader {
 		return objReader{err: r.err}
 	}
 	p := r.field(key)
-	sub, ok := r.m[key].(map[string]any)
+	sub, ok := r.m[key].(map[string]any) //allow:dynamic-map forward-compatible /api/profile JSON reader
 	if !ok {
 		err := invalidErr(p)
 		r.fail(err)
@@ -301,7 +301,7 @@ func decodeSliceObjects[T any](r *objReader, path string, raw any, fn func(*objR
 	out := make([]T, len(arr))
 	for i, item := range arr {
 		itemPath := fmt.Sprintf("%s[%d]", path, i)
-		sub, ok := item.(map[string]any)
+		sub, ok := item.(map[string]any) //allow:dynamic-map forward-compatible /api/profile JSON reader
 		if !ok {
 			r.fail(invalidErr(itemPath))
 			return nil

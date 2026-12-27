@@ -111,7 +111,7 @@ type Article struct {
 	Date           string         `json:"date"`
 	Tags           []string       `json:"tags"`
 	ReadingMinutes int            `json:"reading_minutes"`
-	Raw            map[string]any `json:"-"`
+	Raw            map[string]any `json:"-"` //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 }
 
 // Service describes a bookable service entry.
@@ -145,7 +145,7 @@ type Profile struct {
 	Articles        []Article           `json:"articles"`
 	Services        []Service           `json:"services"`
 	Tags            []Tag               `json:"tags"`
-	Raw             map[string]any      `json:"-"`
+	Raw             map[string]any      `json:"-"` //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 }
 
 // RawSlice extracts a raw section slice from Profile.Raw, capped to limit when limit >= 0.
@@ -168,7 +168,7 @@ type NewsItem struct {
 	Description string         `json:"description"`
 	Medium      string         `json:"medium,omitempty"`
 	Categories  []string       `json:"categories,omitempty"`
-	Raw         map[string]any `json:"-"`
+	Raw         map[string]any `json:"-"` //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 }
 
 // NewsEdition describes a single daily news edition. Raw retains unknown upstream fields for --json.
@@ -181,12 +181,12 @@ type NewsEdition struct {
 	URL         string         `json:"url"`
 	MarkdownURL string         `json:"markdown_url,omitempty"`
 	Items       []NewsItem     `json:"items"`
-	Raw         map[string]any `json:"-"`
+	Raw         map[string]any `json:"-"` //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 }
 
 // NewsArchive represents the validated /api/news document. Raw retains unknown upstream fields for --json.
 type NewsArchive struct {
 	URL      string         `json:"url"`
 	Editions []NewsEdition  `json:"editions"`
-	Raw      map[string]any `json:"-"`
+	Raw      map[string]any `json:"-"` //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 }

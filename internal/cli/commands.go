@@ -169,37 +169,69 @@ func allSubcommands(env *runEnv, onUsage cli.OnUsageErrorFunc) []*cli.Command {
 				}
 				return emit(env.stdout, effectiveBool(c, "json"), effectiveColor(c), effectiveBool(c, "no-color"), func(opts render.Options) (string, error) {
 					return render.About(doc, opts)
-				}, map[string]any{"biography": doc.RawSlice("biography", -1)})
+				}, struct {
+					Biography []any `json:"biography"`
+				}{Biography: doc.RawSlice("biography", -1)})
 			})
 		}),
-		sectionCommand("skills", "Core expertise, as published on the site.", "Read-only. --json keys: expertise.\n\nExamples: fmind skills · fmind skills --json", env, onUsage, api.SectionExpertise, render.Skills, func(doc *api.Profile) any { return map[string]any{"expertise": doc.RawSlice("expertise", -1)} }),
-		sectionCommand("experiences", "Engagements in the order published by the website.", "Read-only. --json keys: experience.\n\nExamples: fmind experiences · fmind experiences --json", env, onUsage, api.SectionExperience, render.Experiences, func(doc *api.Profile) any { return map[string]any{"experience": doc.RawSlice("experience", -1)} }),
+		sectionCommand("skills", "Core expertise, as published on the site.", "Read-only. --json keys: expertise.\n\nExamples: fmind skills · fmind skills --json", env, onUsage, api.SectionExpertise, render.Skills, func(doc *api.Profile) any {
+			return struct {
+				Expertise []any `json:"expertise"`
+			}{Expertise: doc.RawSlice("expertise", -1)}
+		}),
+		sectionCommand("experiences", "Engagements in the order published by the website.", "Read-only. --json keys: experience.\n\nExamples: fmind experiences · fmind experiences --json", env, onUsage, api.SectionExperience, render.Experiences, func(doc *api.Profile) any {
+			return struct {
+				Experience []any `json:"experience"`
+			}{Experience: doc.RawSlice("experience", -1)}
+		}),
 		sectionCommand("certifications", "Certifications, the PhD, and specializations.", "Read-only. --json keys: certifications, thesis, specializations.\n\nExamples: fmind certifications · fmind certifications --json", env, onUsage, api.SectionCertifications|api.SectionThesis|api.SectionSpecializations, render.Certifications, func(doc *api.Profile) any {
-			return map[string]any{
-				"certifications":  doc.RawSlice("certifications", -1),
-				"thesis":          doc.Raw["thesis"],
-				"specializations": doc.RawSlice("specializations", -1),
+			return struct {
+				Certifications  []any `json:"certifications"`
+				Thesis          any   `json:"thesis"`
+				Specializations []any `json:"specializations"`
+			}{
+				Certifications:  doc.RawSlice("certifications", -1),
+				Thesis:          doc.Raw["thesis"],
+				Specializations: doc.RawSlice("specializations", -1),
 			}
 		}),
-		sectionCommand("community", "Ambassador and advisory roles.", "Read-only. --json keys: leadership.\n\nExamples: fmind community · fmind community --json", env, onUsage, api.SectionLeadership, render.Community, func(doc *api.Profile) any { return map[string]any{"leadership": doc.RawSlice("leadership", -1)} }),
+		sectionCommand("community", "Ambassador and advisory roles.", "Read-only. --json keys: leadership.\n\nExamples: fmind community · fmind community --json", env, onUsage, api.SectionLeadership, render.Community, func(doc *api.Profile) any {
+			return struct {
+				Leadership []any `json:"leadership"`
+			}{Leadership: doc.RawSlice("leadership", -1)}
+		}),
 		sectionCommand("papers", "Doctorate and peer-reviewed papers, with code links.", "Read-only. --json keys: thesis, papers.\n\nExamples: fmind papers · fmind papers --json", env, onUsage, api.SectionThesis|api.SectionPapers, render.Papers, func(doc *api.Profile) any {
-			return map[string]any{
-				"thesis": doc.Raw["thesis"],
-				"papers": doc.RawSlice("papers", -1),
+			return struct {
+				Thesis any   `json:"thesis"`
+				Papers []any `json:"papers"`
+			}{
+				Thesis: doc.Raw["thesis"],
+				Papers: doc.RawSlice("papers", -1),
 			}
 		}),
 		sectionCommand("projects", "Open-source repositories and video series.", "Read-only. --json keys: open_source, youtube_series.\n\nExamples: fmind projects · fmind projects --json", env, onUsage, api.SectionOpenSource|api.SectionYoutubeSeries, render.Projects, func(doc *api.Profile) any {
-			return map[string]any{
-				"open_source":    doc.RawSlice("open_source", -1),
-				"youtube_series": doc.RawSlice("youtube_series", -1),
+			return struct {
+				OpenSource    []any `json:"open_source"`
+				YouTubeSeries []any `json:"youtube_series"`
+			}{
+				OpenSource:    doc.RawSlice("open_source", -1),
+				YouTubeSeries: doc.RawSlice("youtube_series", -1),
 			}
 		}),
-		sectionCommand("sites", "Interactive tools published alongside the writing.", "Read-only. --json keys: site_pages.\n\nExamples: fmind sites · fmind sites --json", env, onUsage, api.SectionSitePages, render.Sites, func(doc *api.Profile) any { return map[string]any{"site_pages": doc.RawSlice("site_pages", -1)} }),
+		sectionCommand("sites", "Interactive tools published alongside the writing.", "Read-only. --json keys: site_pages.\n\nExamples: fmind sites · fmind sites --json", env, onUsage, api.SectionSitePages, render.Sites, func(doc *api.Profile) any {
+			return struct {
+				SitePages []any `json:"site_pages"`
+			}{SitePages: doc.RawSlice("site_pages", -1)}
+		}),
 		articlesCommand(env, onUsage),
 		readCommand(env, onUsage),
 		tagsCommand(env, onUsage),
 		newsCommand(env, onUsage),
-		sectionCommand("hire", "What can be booked right now.", "Read-only. --json keys: services.\n\nExamples: fmind hire · fmind hire --json", env, onUsage, api.SectionServices, render.Hire, func(doc *api.Profile) any { return map[string]any{"services": doc.RawSlice("services", -1)} }),
+		sectionCommand("hire", "What can be booked right now.", "Read-only. --json keys: services.\n\nExamples: fmind hire · fmind hire --json", env, onUsage, api.SectionServices, render.Hire, func(doc *api.Profile) any {
+			return struct {
+				Services []any `json:"services"`
+			}{Services: doc.RawSlice("services", -1)}
+		}),
 		mcpCommand(env, onUsage),
 	}
 }
@@ -246,10 +278,14 @@ func runWhoami(ctx context.Context, c *cli.Command, env *runEnv) error {
 		if err != nil {
 			return err
 		}
-		payload := map[string]any{
-			"metadata":   doc.Raw["metadata"],
-			"experience": doc.RawSlice("experience", 1),
-			"services":   doc.RawSlice("services", -1),
+		payload := struct {
+			Metadata   any   `json:"metadata"`
+			Experience []any `json:"experience"`
+			Services   []any `json:"services"`
+		}{
+			Metadata:   doc.Raw["metadata"],
+			Experience: doc.RawSlice("experience", 1),
+			Services:   doc.RawSlice("services", -1),
 		}
 		return emitPlain(env.stdout, effectiveBool(c, "json"), effectiveColor(c), effectiveBool(c, "no-color"), func(opts render.Options) string {
 			return render.Whoami(doc, opts)
@@ -268,7 +304,7 @@ func tagsCommand(env *runEnv, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			rawTags := doc.RawSlice("tags", -1)
 			enriched := make([]any, len(rawTags))
 			for i, entry := range rawTags {
-				tagMap, ok := entry.(map[string]any)
+				tagMap, ok := entry.(map[string]any) //allow:dynamic-map forward-compatible /api/profile JSON passthrough
 				if ok {
 					cloned := maps.Clone(tagMap)
 					if i < len(doc.Tags) {
@@ -281,7 +317,9 @@ func tagsCommand(env *runEnv, onUsage cli.OnUsageErrorFunc) *cli.Command {
 			}
 			return emitPlain(env.stdout, effectiveBool(c, "json"), effectiveColor(c), effectiveBool(c, "no-color"), func(opts render.Options) string {
 				return render.Tags(doc, counts, opts)
-			}, map[string]any{"tags": enriched})
+			}, struct {
+				Tags []any `json:"tags"`
+			}{Tags: enriched})
 		})
 	})
 }
@@ -354,10 +392,14 @@ func runArticles(ctx context.Context, c *cli.Command, env *runEnv) error {
 			}
 		}
 		posts, total, footer, footerURL := selectArticles(doc, terms, tag, count, filtered)
-		payload := map[string]any{
-			"articles":  rawArticles(posts),
-			"total":     total,
-			"truncated": len(posts) < total,
+		payload := struct {
+			Articles  []any `json:"articles"`
+			Total     int   `json:"total"`
+			Truncated bool  `json:"truncated"`
+		}{
+			Articles:  rawArticles(posts),
+			Total:     total,
+			Truncated: len(posts) < total,
 		}
 		return emitPlain(env.stdout, effectiveBool(c, "json"), effectiveColor(c), effectiveBool(c, "no-color"), func(opts render.Options) string {
 			return render.Articles(posts, footer, footerURL, opts)
@@ -473,7 +515,7 @@ func runRead(ctx context.Context, c *cli.Command, env *runEnv) error {
 		if c.Bool("raw") && !asJSON {
 			return writeOut(env.stdout, markdown)
 		}
-		payload := make(map[string]any)
+		payload := make(map[string]any) //allow:dynamic-map forward-compatible article metadata passthrough merged with slug/markdown
 		if post, ok := content.ArticleBySlug(doc.Articles, resolved); ok && post.Raw != nil {
 			maps.Copy(payload, post.Raw)
 		}
@@ -581,11 +623,16 @@ func runNews(ctx context.Context, c *cli.Command, env *runEnv) error {
 		if filtered {
 			footer = fmt.Sprintf("%d shown · %d matched", len(found), total)
 		}
-		payload := map[string]any{
-			"url":       archive.URL,
-			"editions":  rawEditions(found),
-			"total":     total,
-			"truncated": len(found) < total,
+		payload := struct {
+			URL       string `json:"url"`
+			Editions  []any  `json:"editions"`
+			Total     int    `json:"total"`
+			Truncated bool   `json:"truncated"`
+		}{
+			URL:       archive.URL,
+			Editions:  rawEditions(found),
+			Total:     total,
+			Truncated: len(found) < total,
 		}
 		return emitPlain(env.stdout, effectiveBool(c, "json"), effectiveColor(c), effectiveBool(c, "no-color"), func(opts render.Options) string {
 			return render.News(found, footer, archive.URL, opts)
@@ -627,7 +674,7 @@ func newsReadCommand(env *runEnv, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				if c.Bool("raw") && !asJSON {
 					return writeOut(env.stdout, markdown)
 				}
-				payload := make(map[string]any)
+				payload := make(map[string]any) //allow:dynamic-map forward-compatible article metadata passthrough merged with slug/markdown
 				if edition.Raw != nil {
 					maps.Copy(payload, edition.Raw)
 				}
