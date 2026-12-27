@@ -21,7 +21,6 @@ dir = "{{config_root}}"
 
 [vars]
 capslock_version = "v0.3.4"
-govulncheck_version = "v1.11.0"
 
 [env]
 GOTOOLCHAIN = "local"
@@ -97,6 +96,15 @@ run = [
 description = "Download Go modules and install Git hooks"
 run = ["go mod download", "lefthook install"]
 
+[tasks.secure]
+description = "Run online security audits (weekly in security.yml)"
+output = "summary"
+run = [
+  { task = "vuln" },
+  { task = "caps" },
+  "arbitre --online=strict --strict-exit",
+]
+
 [tasks.smoke]
 description = "Exercise every command and live MCP bridge against www.fmind.dev"
 run = "go test -tags=smoke -count=1 -v ./internal/smoke"
@@ -107,18 +115,19 @@ env.TZ = "UTC"
 run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
 
 [tasks.upgrade]
-description = "Upgrade Go deps, Go tools, GitHub Actions SHAs, and dprint plugins"
+description = "Upgrade Go deps, Go tools, mise pins, GitHub Actions SHAs, and dprint plugins"
 run = [
   "go get -u ./...",
   "go get -u tool",
   "go mod tidy",
+  "dot tool mise upgrade",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]
 
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
-run = "go run golang.org/x/vuln/cmd/govulncheck@{{vars.govulncheck_version}} ./..."
+run = "go tool govulncheck ./..."
 
 [tasks.watch]
 description = "Re-run the test suite on file changes"
