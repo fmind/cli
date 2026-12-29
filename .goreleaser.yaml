@@ -115,29 +115,3 @@ changelog:
 release:
   prerelease: auto
   replace_existing_draft: true
-homebrew_casks:
-  - name: fmind
-    binaries:
-      - fmind
-    completions:
-      bash: completions/fmind.bash
-      zsh: completions/fmind.zsh
-      fish: completions/fmind.fish
-    repository:
-      owner: fmind
-      name: homebrew-tap
-    directory: Casks
-    homepage: "https://www.fmind.dev/"
-    description: "Read Médéric Hurier's portfolio and daily tech news, or bridge its MCP server"
-    license: MIT
-    skip_upload: true
-scoops:
-  - name: fmind
-    repository:
-      owner: fmind
-      name: scoop-bucket
-    directory: bucket
-    homepage: "https://www.fmind.dev/"
-    description: "Read Médéric Hurier's portfolio and daily tech news, or bridge its MCP server"
-    license: MIT
-    skip_upload: true
