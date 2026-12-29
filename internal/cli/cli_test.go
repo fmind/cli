@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fmind/cli/v8/internal/cli"
+	"github.com/fmind/cli/v9/internal/cli"
 )
 
 func syntheticSite(t *testing.T) *httptest.Server {
@@ -97,7 +97,7 @@ func syntheticSite(t *testing.T) *httptest.Server {
 func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errBuf bytes.Buffer
-	code = cli.Run(t.Context(), append([]string{"fmind"}, args...), &out, &errBuf, "7.0.0")
+	code = cli.Run(t.Context(), append([]string{"fmind"}, args...), &out, &errBuf, "9.0.0")
 	return code, out.String(), errBuf.String()
 }
 
@@ -106,17 +106,21 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("COLUMNS", "80")
 
-	code, out, errOut := runCLI(t, "--version")
-	if code != 0 || strings.TrimSpace(out) != "fmind 7.0.0" || errOut != "" {
-		t.Fatalf("version got (%d, %q, %q)", code, out, errOut)
+	for _, flag := range []string{"--version", "-V"} {
+		code, out, errOut := runCLI(t, flag)
+		if code != 0 || strings.TrimSpace(out) != "fmind 9.0.0" || errOut != "" {
+			t.Fatalf("%s got (%d, %q, %q)", flag, code, out, errOut)
+		}
 	}
 	envHint := "[$FMIND_PROFILE_URL]"
 	if runtime.GOOS == "windows" {
 		envHint = "[%FMIND_PROFILE_URL%]"
 	}
-	code, out, errOut = runCLI(t, "--help")
-	if code != 0 || !strings.Contains(out, "whoami") || !strings.Contains(out, "profile") || !strings.Contains(out, "mcp") || !strings.Contains(out, "--timeout") || !strings.Contains(out, "--profile-url") || !strings.Contains(out, envHint) || errOut != "" {
-		t.Fatalf("help got (%d, %q, %q)", code, out, errOut)
+	code, out, errOut := runCLI(t, "--help")
+	for _, want := range []string{"Reading & News:", "Portfolio:", "Agents:", "whoami", "profile", "mcp", "--timeout", "--profile-url", "--version, -V", envHint} {
+		if code != 0 || errOut != "" || !strings.Contains(out, want) {
+			t.Fatalf("help missing %q: (%d, %q, %q)", want, code, out, errOut)
+		}
 	}
 	for _, sec := range [][]string{
 		{"whoami"},
@@ -130,10 +134,15 @@ func TestVersionAndHelpContracts(t *testing.T) {
 		{"projects"},
 		{"sites"},
 		{"articles"},
+		{"articles", "list"},
+		{"articles", "read"},
+		{"articles", "tags"},
 		{"read"},
-		{"tags"},
 		{"news"},
+		{"news", "list"},
 		{"news", "read"},
+		{"news", "categories"},
+		{"news", "mediums"},
 		{"hire"},
 		{"mcp"},
 	} {
@@ -153,11 +162,22 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	if !strings.Contains(mcpOpts, "--profile-url") || !strings.Contains(mcpOpts, envHint) {
 		t.Fatalf("mcp --help missing --profile-url / %s:\n%s", envHint, mcpHelp)
 	}
+	_, compHelp, _ := runCLI(t, "completion", "--help")
+	if strings.Contains(compHelp, "--profile-url") || strings.Contains(compHelp, "--timeout") || strings.Contains(compHelp, "--json") {
+		t.Fatalf("completion --help must not advertise network or data flags:\n%s", compHelp)
+	}
 	_, newsReadHelp, _ := runCLI(t, "news", "read", "--help")
 	_, newsReadOpts, _ := strings.Cut(newsReadHelp, "OPTIONS:")
-	for _, flag := range []string{"--category", "--medium", "--limit"} {
+	for _, flag := range []string{"--query", "--category", "--medium", "--limit"} {
 		if strings.Contains(newsReadOpts, flag) {
 			t.Fatalf("news read --help must not advertise %s:\n%s", flag, newsReadHelp)
+		}
+	}
+	_, artReadHelp, _ := runCLI(t, "articles", "read", "--help")
+	_, artReadOpts, _ := strings.Cut(artReadHelp, "OPTIONS:")
+	for _, flag := range []string{"--query", "--tag", "--limit"} {
+		if strings.Contains(artReadOpts, flag) {
+			t.Fatalf("articles read --help must not advertise %s:\n%s", flag, artReadHelp)
 		}
 	}
 	t.Setenv("FMIND_PROFILE_URL", "http://user:synth-pass@127.0.0.1/api/profile") // betterleaks:allow (synthetic credential)
@@ -165,13 +185,19 @@ func TestVersionAndHelpContracts(t *testing.T) {
 	if code != 0 || errOut != "" || strings.Contains(out, "synth-pass") {
 		t.Fatalf("--help leaked FMIND_PROFILE_URL credential or failed: (%d, %q, %q)", code, out, errOut)
 	}
-	for _, listHelpCmd := range []string{"articles", "news"} {
-		_, listHelp, _ := runCLI(t, listHelpCmd, "--help")
+	for _, listHelpCmd := range [][]string{{"articles"}, {"articles", "list"}, {"news"}, {"news", "list"}} {
+		_, listHelp, _ := runCLI(t, append(listHelpCmd, "--help")...)
 		if strings.Contains(listHelp, "(default: 0)") {
-			t.Fatalf("%s --help must not show (default: 0):\n%s", listHelpCmd, listHelp)
+			t.Fatalf("%v --help must not show (default: 0):\n%s", listHelpCmd, listHelp)
 		}
 	}
-	for _, args := range [][]string{{"--version", "whoami"}, {"--version", "--json"}} {
+	for _, args := range [][]string{
+		{"--version", "whoami"},
+		{"--version", "--json"},
+		{"-V", "--json"},
+		{"--profile-url", "https://example.test/api/profile", "--version"},
+		{"--profile-url", "https://example.test/api/profile", "completion", "bash"},
+	} {
 		code, out, errOut = runCLI(t, args...)
 		if code != 2 || out != "" || !strings.HasPrefix(errOut, "fmind: ") {
 			t.Fatalf("%v got (%d, %q, %q), want plain exit 2", args, code, out, errOut)
@@ -185,56 +211,63 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 
 	sections := []struct {
-		cmd string
-		key string
+		args []string
+		key  string
 	}{
-		{"whoami", "metadata"},
-		{"profile", "metadata"},
-		{"about", "biography"},
-		{"skills", "expertise"},
-		{"experiences", "experience"},
-		{"certifications", "certifications"},
-		{"community", "leadership"},
-		{"papers", "papers"},
-		{"projects", "open_source"},
-		{"sites", "site_pages"},
-		{"articles", "articles"},
-		{"tags", "tags"},
-		{"news", "editions"},
-		{"hire", "services"},
+		{[]string{"whoami"}, "metadata"},
+		{[]string{"profile"}, "metadata"},
+		{[]string{"about"}, "biography"},
+		{[]string{"skills"}, "expertise"},
+		{[]string{"experiences"}, "experience"},
+		{[]string{"certifications"}, "certifications"},
+		{[]string{"community"}, "leadership"},
+		{[]string{"papers"}, "papers"},
+		{[]string{"projects"}, "open_source"},
+		{[]string{"sites"}, "site_pages"},
+		{[]string{"articles"}, "articles"},
+		{[]string{"articles", "list"}, "articles"},
+		{[]string{"articles", "tags"}, "tags"},
+		{[]string{"news"}, "editions"},
+		{[]string{"news", "list"}, "editions"},
+		{[]string{"news", "categories"}, "categories"},
+		{[]string{"news", "mediums"}, "mediums"},
+		{[]string{"hire"}, "services"},
 	}
 	for _, sec := range sections {
-		code, out, errOut := runCLI(t, "--no-color", sec.cmd)
+		textArgs := append([]string{"--no-color"}, sec.args...)
+		code, out, errOut := runCLI(t, textArgs...)
 		if code != 0 || strings.TrimSpace(out) == "" || errOut != "" {
-			t.Errorf("section %s text got (%d, %q, %q)", sec.cmd, code, out, errOut)
+			t.Errorf("section %v text got (%d, %q, %q)", sec.args, code, out, errOut)
 		}
-		code, jOut, errOut := runCLI(t, sec.cmd, "--json")
+		jsonArgs := append(append([]string{}, sec.args...), "--json")
+		code, jOut, errOut := runCLI(t, jsonArgs...)
 		if code != 0 || errOut != "" {
-			t.Errorf("section %s --json got (%d, %q, %q)", sec.cmd, code, jOut, errOut)
+			t.Errorf("section %v --json got (%d, %q, %q)", sec.args, code, jOut, errOut)
 			continue
 		}
 		var obj map[string]any
 		if err := json.Unmarshal([]byte(jOut), &obj); err != nil {
-			t.Errorf("section %s --json not top-level object: %v (%q)", sec.cmd, err, jOut)
+			t.Errorf("section %v --json not top-level object: %v (%q)", sec.args, err, jOut)
 			continue
 		}
 		if _, ok := obj[sec.key]; !ok {
-			t.Errorf("section %s --json missing key %q: %+v", sec.cmd, sec.key, obj)
+			t.Errorf("section %v --json missing key %q: %+v", sec.args, sec.key, obj)
 		}
 	}
 
-	// Out-of-range --limit rejected with exit 2 on articles and news; projects no longer accepts --limit.
-	for _, listCmd := range []string{"articles", "news"} {
+	// Out-of-range --limit rejected with exit 2 on articles and news (and their list subcommands).
+	for _, listCmd := range [][]string{{"articles"}, {"articles", "list"}, {"news"}, {"news", "list"}} {
 		for _, bad := range []string{"0", "201"} {
-			code, out, errOut := runCLI(t, listCmd, "--limit", bad, "--json")
+			args := append(append([]string{}, listCmd...), "--limit", bad, "--json")
+			code, out, errOut := runCLI(t, args...)
 			if code != 2 || out != "" {
-				t.Errorf("%s --limit %s got (%d, %q, %q), want exit 2", listCmd, bad, code, out, errOut)
+				t.Errorf("%v got (%d, %q, %q), want exit 2", args, code, out, errOut)
 			}
 			var env struct {
 				ErrorCode string `json:"error_code"`
 			}
 			if err := json.Unmarshal([]byte(errOut), &env); err != nil || env.ErrorCode != "usage_error" {
-				t.Errorf("%s --limit %s bad error envelope: %v (%q)", listCmd, bad, err, errOut)
+				t.Errorf("%v bad error envelope: %v (%q)", args, err, errOut)
 			}
 		}
 	}
@@ -250,9 +283,9 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		}
 	}
 
-	// tags --json includes article_count alongside published fields.
-	if c, o, e := runCLI(t, "tags", "--json"); c != 0 || e != "" {
-		t.Fatalf("tags --json got (%d, %q, %q)", c, o, e)
+	// articles tags --json includes article_count alongside published fields.
+	if c, o, e := runCLI(t, "articles", "tags", "--json"); c != 0 || e != "" {
+		t.Fatalf("articles tags --json got (%d, %q, %q)", c, o, e)
 	} else {
 		var tagDoc struct {
 			Tags []struct {
@@ -261,7 +294,35 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 			} `json:"tags"`
 		}
 		if err := json.Unmarshal([]byte(o), &tagDoc); err != nil || len(tagDoc.Tags) != 2 || tagDoc.Tags[0].ArticleCount != 1 || tagDoc.Tags[1].ArticleCount != 1 {
-			t.Fatalf("tags --json unexpected payload: %v (%s)", err, o)
+			t.Fatalf("articles tags --json unexpected payload: %v (%s)", err, o)
+		}
+	}
+
+	// news categories and news mediums emit sorted link counts.
+	if c, o, e := runCLI(t, "news", "categories", "--json"); c != 0 || e != "" {
+		t.Fatalf("news categories --json got (%d, %q, %q)", c, o, e)
+	} else {
+		var catDoc struct {
+			Categories []struct {
+				Name      string `json:"name"`
+				LinkCount int    `json:"link_count"`
+			} `json:"categories"`
+		}
+		if err := json.Unmarshal([]byte(o), &catDoc); err != nil || len(catDoc.Categories) != 3 || catDoc.Categories[0].Name != "agents" || catDoc.Categories[0].LinkCount != 1 {
+			t.Fatalf("news categories --json unexpected payload: %v (%s)", err, o)
+		}
+	}
+	if c, o, e := runCLI(t, "news", "mediums", "--json"); c != 0 || e != "" {
+		t.Fatalf("news mediums --json got (%d, %q, %q)", c, o, e)
+	} else {
+		var medDoc struct {
+			Mediums []struct {
+				Name      string `json:"name"`
+				LinkCount int    `json:"link_count"`
+			} `json:"mediums"`
+		}
+		if err := json.Unmarshal([]byte(o), &medDoc); err != nil || len(medDoc.Mediums) != 2 || medDoc.Mediums[0].Name != "article" || medDoc.Mediums[1].Name != "code" {
+			t.Fatalf("news mediums --json unexpected payload: %v (%s)", err, o)
 		}
 	}
 
@@ -282,30 +343,37 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		t.Fatalf("articles unknown tag --json got (%d, %q, %q)", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "read", "missing-slug", "--json")
-	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" || strings.Contains(notFoundEnv.Message, "Try:") || !strings.Contains(notFoundEnv.Hint, "fmind articles") {
+	if code != 1 || out != "" || json.Unmarshal([]byte(errOut), &notFoundEnv) != nil || notFoundEnv.ErrorCode != "not_found" || strings.Contains(notFoundEnv.Message, "Try:") || !strings.Contains(notFoundEnv.Hint, "fmind articles -q missing-slug") {
 		t.Fatalf("read missing --json got (%d, %q, %q)", code, out, errOut)
 	}
 
-	code, out, errOut = runCLI(t, "--no-color", "articles", "llm", "--tag", "LLM", "older")
-	if code != 0 || !strings.Contains(out, "Older") || strings.Contains(out, "Newer") || errOut != "" {
-		t.Fatalf("interspersed articles filter got (%d, %q, %q)", code, out, errOut)
+	// Query filtering via -q / --query on articles and articles list; positional args rejected.
+	for _, args := range [][]string{
+		{"--no-color", "articles", "-q", "llm older", "--tag", "LLM"},
+		{"--no-color", "articles", "list", "--query", "llm older", "--tag", "LLM"},
+	} {
+		code, out, errOut = runCLI(t, args...)
+		if code != 0 || !strings.Contains(out, "Older") || strings.Contains(out, "Newer") || errOut != "" {
+			t.Fatalf("%v got (%d, %q, %q)", args, code, out, errOut)
+		}
+	}
+	if c, o, e := runCLI(t, "articles", "unexpected-positional"); c != 2 || o != "" || !strings.HasPrefix(e, "fmind: ") {
+		t.Fatalf("articles positional got (%d, %q, %q), want exit 2", c, o, e)
 	}
 
-	code, out, errOut = runCLI(t, "--no-color", "articles", "--", "--tag", "NonExistentTag")
-	if code != 0 || strings.TrimSpace(out) != "no article matches" || errOut != "" {
-		t.Fatalf("articles after -- got (%d, %q, %q)", code, out, errOut)
-	}
-
-	code, out, errOut = runCLI(t, "--color=always", "read", "newer", "--raw", "--json")
-	if code != 0 || errOut != "" || strings.Contains(out, "\x1b") {
-		t.Fatalf("read --raw --json got (%d, %q, %q)", code, out, errOut)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(out), &payload); err != nil {
-		t.Fatalf("invalid json: %v\n%s", err, out)
-	}
-	if payload["slug"] != "newer" {
-		t.Fatalf("unexpected slug: %+v", payload)
+	// Both top-level read and articles read work identically.
+	for _, args := range [][]string{
+		{"--color=always", "read", "newer", "--raw", "--json"},
+		{"--color=always", "articles", "read", "newer", "--raw", "--json"},
+	} {
+		code, out, errOut = runCLI(t, args...)
+		if code != 0 || errOut != "" || strings.Contains(out, "\x1b") {
+			t.Fatalf("%v got (%d, %q, %q)", args, code, out, errOut)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(out), &payload); err != nil || payload["slug"] != "newer" {
+			t.Fatalf("%v invalid json: %v\n%s", args, err, out)
+		}
 	}
 
 	code, out, errOut = runCLI(t, "read", "bad\x1b]52;c;x\x07\u202e")
@@ -365,13 +433,13 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		t.Cleanup(newsSrv.Close)
 		t.Setenv("FMIND_PROFILE_URL", newsSrv.URL+"/api/profile")
 
-		c, o, e := runCLI(t, "--no-color", "news", "agent", "--limit", "1")
+		c, o, e := runCLI(t, "--no-color", "news", "-q", "agent", "--limit", "1")
 		if c != 0 || e != "" || !strings.HasSuffix(strings.TrimSpace(o), "1 shown · 2 matched · https://example.test/news/") {
 			t.Fatalf("filtered news footer got (%d, %q, %q)", c, o, e)
 		}
 	})
 
-	// News category/medium filtering, unknown taxonomy refusal, -- read literal search, and news read.
+	// News category/medium filtering, unknown taxonomy refusal, and news read.
 	if c, o, e := runCLI(t, "--no-color", "news", "--category", "engineering", "--medium", "code"); c != 0 || e != "" || !strings.Contains(o, "CLI Tools") || strings.Contains(o, "Agents") {
 		t.Fatalf("news --category/--medium got (%d, %q, %q)", c, o, e)
 	}
@@ -397,8 +465,8 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 			t.Fatalf("news unknown medium envelope = %v %+v (%q)", err, env, e)
 		}
 	}
-	if c, o, e := runCLI(t, "--no-color", "news", "--", "read"); c != 0 || e != "" || strings.TrimSpace(o) != "no news edition matches" {
-		t.Fatalf("news -- read dispatched as subcommand or failed: (%d, %q, %q)", c, o, e)
+	if c, o, e := runCLI(t, "--no-color", "news", "-q", "read"); c != 0 || e != "" || strings.TrimSpace(o) != "no news edition matches" {
+		t.Fatalf("news -q read got (%d, %q, %q)", c, o, e)
 	}
 	if c, o, e := runCLI(t, "--no-color", "news", "read", "08-16"); c != 0 || e != "" || !strings.Contains(o, "Daily digest body.") {
 		t.Fatalf("news read partial slug got (%d, %q, %q)", c, o, e)
@@ -419,24 +487,26 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	if c, o, e := runCLI(t, "news", "read", "2024-08"); c != 1 || o != "" || !strings.Contains(e, "matches 2 news editions") {
 		t.Fatalf("news read ambiguous got (%d, %q, %q)", c, o, e)
 	}
-	if c, o, e := runCLI(t, "news", "read", "missing"); c != 1 || o != "" || !strings.Contains(e, "fmind news missing") {
+	if c, o, e := runCLI(t, "news", "read", "missing"); c != 1 || o != "" || !strings.Contains(e, "fmind news -q missing") {
 		t.Fatalf("news read missing got (%d, %q, %q)", c, o, e)
 	}
-	if c, o, e := runCLI(t, "news", "read", "--", "--draft"); c != 1 || o != "" || !strings.Contains(e, "fmind news -- --draft") {
+	if c, o, e := runCLI(t, "news", "read", "--", "--draft"); c != 1 || o != "" || !strings.Contains(e, "fmind news -q=--draft") {
 		t.Fatalf("news read -- --draft got (%d, %q, %q)", c, o, e)
 	}
-	if c, o, e := runCLI(t, "news", "read", "read digest"); c != 1 || o != "" || !strings.Contains(e, "fmind news -- read digest") {
+	if c, o, e := runCLI(t, "news", "read", "read digest"); c != 1 || o != "" || !strings.Contains(e, "fmind news -q 'read digest'") {
 		t.Fatalf("news read 'read digest' hint got (%d, %q, %q)", c, o, e)
 	}
-	if c, o, e := runCLI(t, "--no-color", "news", "--category", "agents", "--", "read"); c != 0 || e != "" || strings.TrimSpace(o) != "no news edition matches" {
-		t.Fatalf("news --category agents -- read failed: (%d, %q, %q)", c, o, e)
-	}
 	for _, badArgs := range [][]string{
+		{"news", "unexpected-positional"},
 		{"news", "read", "2024-08-16", "--category", "bogus"},
 		{"news", "read", "2024-08-16", "--limit", "0"},
 		{"news", "--category", "agents", "read", "2024-08-16"},
 		{"news", "--medium", "article", "read", "2024-08-16"},
 		{"news", "--limit", "1", "read", "2024-08-16"},
+		{"news", "-q", "agent", "categories"},
+		{"articles", "--tag", "Agent", "read", "newer"},
+		{"articles", "--limit", "1", "tags"},
+		{"articles", "-q", "agent", "list"},
 	} {
 		if c, o, e := runCLI(t, badArgs...); c != 2 || o != "" || !strings.HasPrefix(e, "fmind: ") {
 			t.Errorf("%v got (%d, %q, %q), want exit 2", badArgs, c, o, e)
@@ -502,9 +572,13 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 				t.Errorf("%v should fail closed on corrupt papers: (%d, %q, %q)", args, c, o, e)
 			}
 		}
+		// Syntactically invalid --profile-url / empty FMIND_PROFILE_URL exits 2 (usage_error).
 		t.Setenv("FMIND_PROFILE_URL", "")
-		if c, o, e := runCLI(t, "whoami"); c != 1 || o != "" || !strings.Contains(e, "valid http(s) URL") {
-			t.Fatalf("empty FMIND_PROFILE_URL got (%d, %q, %q), want exit 1", c, o, e)
+		if c, o, e := runCLI(t, "whoami"); c != 2 || o != "" || !strings.Contains(e, "valid http(s) URL") {
+			t.Fatalf("empty FMIND_PROFILE_URL got (%d, %q, %q), want exit 2", c, o, e)
+		}
+		if c, o, e := runCLI(t, "whoami", "--profile-url", "ftp://bad", "--json"); c != 2 || o != "" || !strings.Contains(e, `"error_code":"usage_error"`) {
+			t.Fatalf("invalid --profile-url --json got (%d, %q, %q), want usage_error exit 2", c, o, e)
 		}
 	})
 
@@ -523,6 +597,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 	}{
 		{"single-dash -json error", []string{"articles", "-json", "--color=bogus"}, true, "usage_error"},
 		{"single-dash -tag consumes --json", []string{"articles", "-tag", "--json", "--unknown-flag"}, false, "fmind: "},
+		{"single-dash -q consumes --json", []string{"articles", "list", "-q", "--json", "--unknown-flag"}, false, "fmind: "},
 		{"subcommand --json with unknown flag", []string{"articles", "--json", "--unknown-flag"}, true, "usage_error"},
 		{"subcommand --json with bad limit syntax", []string{"articles", "--json", "--limit=abc"}, true, "usage_error"},
 		{"root --json with mcp --json", []string{"--json", "mcp", "--json"}, false, "fmind: "},
@@ -530,6 +605,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"root --json=false rejected on mcp", []string{"--json=false", "mcp"}, false, "fmind: "},
 		{"root --json overridden by --json=false", []string{"--json", "articles", "--json=false", "--unknown-flag"}, false, "fmind: "},
 		{"--version=true suppresses JSON", []string{"--json", "--version=true", "--unknown-flag"}, false, "fmind: "},
+		{"-V suppresses JSON", []string{"--json", "-V", "--unknown-flag"}, false, "fmind: "},
 		{"--version=false restores JSON", []string{"--version", "--version=false", "--json", "--unknown-flag"}, true, "usage_error"},
 		{"root --color rejected on --version", []string{"--color=always", "--version"}, false, "fmind: "},
 		{"root --timeout rejected on --version", []string{"--timeout=5s", "--version"}, false, "fmind: "},
@@ -545,6 +621,10 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"root --timeout rejected on completion", []string{"--timeout=5s", "completion", "bash"}, false, "fmind: "},
 		{"root --json rejected on completion without shell", []string{"--json", "completion"}, false, "fmind: "},
 		{"nested news read --json unknown flag", []string{"news", "read", "--json", "--unknown-flag"}, true, "usage_error"},
+		{"nested news read --category --json emits JSON error", []string{"news", "read", "--category", "--json"}, true, "usage_error"},
+		{"nested news read --limit --json emits JSON error", []string{"news", "read", "--limit", "--json"}, true, "usage_error"},
+		{"nested --json news read --category --json=false uses text", []string{"--json", "news", "read", "--category", "--json=false"}, false, "fmind: "},
+		{"nested articles read --tag --json emits JSON error", []string{"articles", "read", "--tag", "--json"}, true, "usage_error"},
 		{"nested news --profile-url consumes --json", []string{"news", "--profile-url", "--json", "--unknown-flag"}, false, "fmind: "},
 	} {
 		code, out, errOut = runCLI(t, tc.args...)
@@ -570,12 +650,12 @@ func TestSignalExitCodes(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cli.ErrSIGINT)
 	var out, errBuf bytes.Buffer
-	if code := cli.Run(ctx, []string{"fmind", "whoami"}, &out, &errBuf, "7.0.0"); code != 130 {
+	if code := cli.Run(ctx, []string{"fmind", "whoami"}, &out, &errBuf, "9.0.0"); code != 130 {
 		t.Fatalf("SIGINT exit = %d, want 130", code)
 	}
 	ctx2, cancel2 := context.WithCancelCause(t.Context())
 	cancel2(cli.ErrSIGTERM)
-	if code := cli.Run(ctx2, []string{"fmind", "whoami"}, &out, &errBuf, "7.0.0"); code != 143 {
+	if code := cli.Run(ctx2, []string{"fmind", "whoami"}, &out, &errBuf, "9.0.0"); code != 143 {
 		t.Fatalf("SIGTERM exit = %d, want 143", code)
 	}
 }

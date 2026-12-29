@@ -16,21 +16,39 @@ import (
 	"time"
 )
 
+func currentModulePath(t *testing.T) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-m").Output()
+	if err != nil {
+		t.Fatalf("go list -m failed: %v", err)
+	}
+	mod := strings.TrimSpace(string(out))
+	if mod == "" {
+		t.Fatal("go list -m returned empty module path")
+	}
+	return mod
+}
+
 func buildTestBinary(t *testing.T, coverPkg string, extraArgs ...string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fmind")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
+	withCover := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != ""
 	args := []string{"build"}
-	if strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != "" {
+	if withCover {
 		args = append(args, "-cover", "-covermode=atomic", "-coverpkg="+coverPkg)
 	}
 	args = append(args, extraArgs...)
 	args = append(args, "-o", bin, ".")
 	build := exec.CommandContext(t.Context(), "go", args...)
-	if out, err := build.CombinedOutput(); err != nil {
+	out, err := build.CombinedOutput()
+	if err != nil {
 		t.Fatalf("go build %v failed: %v\n%s", args, err, out)
+	}
+	if withCover && (bytes.Contains(out, []byte("no packages being built depend on matches")) || bytes.Contains(out, []byte("matched no packages"))) {
+		t.Fatalf("go build %v dropped coverage instrumentation:\n%s", args, out)
 	}
 	return bin
 }
@@ -63,23 +81,26 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 func TestCLIBinary(t *testing.T) {
 	t.Parallel()
 
-	bin := buildTestBinary(t, "./cmd/...,./internal/...", "-buildvcs=false")
+	mod := currentModulePath(t)
+	bin := buildTestBinary(t, mod+"/cmd/fmind,"+mod+"/internal/...", "-buildvcs=false")
 
-	verCmd := exec.CommandContext(t.Context(), bin, "--version")
-	verCmd.Env = cleanBinEnv(t)
-	var verErr bytes.Buffer
-	verCmd.Stderr = &verErr
-	ver, err := verCmd.Output()
-	if err != nil || verErr.Len() != 0 || strings.TrimSpace(string(ver)) != "fmind dev" {
-		t.Fatalf("--version = (%q, %q, %v), want 'fmind dev'", ver, verErr.String(), err)
+	for _, flag := range []string{"--version", "-V"} {
+		verCmd := exec.CommandContext(t.Context(), bin, flag)
+		verCmd.Env = cleanBinEnv(t)
+		var verErr bytes.Buffer
+		verCmd.Stderr = &verErr
+		ver, err := verCmd.Output()
+		if err != nil || verErr.Len() != 0 || strings.TrimSpace(string(ver)) != "fmind dev" {
+			t.Fatalf("%s = (%q, %q, %v), want 'fmind dev'", flag, ver, verErr.String(), err)
+		}
 	}
 
-	stampedBin := buildTestBinary(t, "./cmd/fmind", "-ldflags", "-X main.version=v7.1.2")
+	stampedBin := buildTestBinary(t, mod+"/cmd/fmind", "-ldflags", "-X main.version=v9.0.0")
 	stampCmd := exec.CommandContext(t.Context(), stampedBin, "--version")
 	stampCmd.Env = cleanBinEnv(t)
 	stampOut, err := stampCmd.Output()
-	if err != nil || strings.TrimSpace(string(stampOut)) != "fmind 7.1.2" {
-		t.Fatalf("stamped --version = (%q, %v), want 'fmind 7.1.2'", stampOut, err)
+	if err != nil || strings.TrimSpace(string(stampOut)) != "fmind 9.0.0" {
+		t.Fatalf("stamped --version = (%q, %v), want 'fmind 9.0.0'", stampOut, err)
 	}
 
 	helpCmd := exec.CommandContext(t.Context(), bin, "--help")
@@ -109,6 +130,7 @@ func TestCLIBinary(t *testing.T) {
 		{"whoami", "unexpected-arg"},
 		{"--version", "whoami"},
 		{"--version", "--json"},
+		{"-V", "--json"},
 		{"--color=bogus", "whoami"},
 		{"--timeout=0s", "whoami"},
 		{"--json", "--json=false", "articles", "--limit", "0"},

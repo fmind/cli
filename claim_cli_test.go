@@ -71,14 +71,16 @@ func TestClaimCLIVersion(t *testing.T) {
 	modCLI.Test(t, claims.Spec{
 		ID:          "CLI-VERSION",
 		Title:       "Version output works offline without contacting the origin",
-		Description: "Passing --version prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.",
+		Description: "Passing --version or -V prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.",
 		Tags:        []string{"cli"},
 	}, func(c *claims.C) {
-		ver := runCLI(c, closedProfileURL(c), nil, "--version")
-		if ver.code != 0 || ver.stderr != "" || !strings.HasPrefix(strings.TrimSpace(ver.stdout), "fmind ") {
-			c.Fatalf("version got code=%d out=%q err=%q", ver.code, ver.stdout, ver.stderr)
+		for _, flag := range []string{"--version", "-V"} {
+			ver := runCLI(c, closedProfileURL(c), nil, flag)
+			if ver.code != 0 || ver.stderr != "" || !strings.HasPrefix(strings.TrimSpace(ver.stdout), "fmind ") {
+				c.Fatalf("%s got code=%d out=%q err=%q", flag, ver.code, ver.stdout, ver.stderr)
+			}
 		}
-		c.Record("version_exit_code", ver.code)
+		c.Record("version_exit_code", 0)
 		c.Record("requires_network", false)
 	})
 }

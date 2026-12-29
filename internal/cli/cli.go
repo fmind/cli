@@ -14,7 +14,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
 )
 
 const (
@@ -33,14 +33,15 @@ var (
 )
 
 type runEnv struct {
-	stdout  io.Writer
-	stderr  io.Writer
-	version string
+	stdout             io.Writer
+	stderr             io.Writer
+	version            string
+	explicitProfURLCmd *cli.Command
 }
 
 type runFlags struct {
-	asJSON       bool
-	newsDashDash bool
+	asJSON             bool
+	explicitProfURLCmd *cli.Command
 }
 
 func signalExitCode(ctx context.Context) (int, bool) {
@@ -57,13 +58,17 @@ func signalExitCode(ctx context.Context) (int, bool) {
 	return 0, false
 }
 
-func effectiveColor(c *cli.Command) string {
+func effectiveString(c *cli.Command, name string) string {
 	for _, cmd := range c.Lineage() {
-		if cmd.IsSet("color") {
-			return cmd.String("color")
+		if cmd.IsSet(name) {
+			return cmd.String(name)
 		}
 	}
-	return c.Root().String("color")
+	return c.Root().String(name)
+}
+
+func effectiveColor(c *cli.Command) string {
+	return effectiveString(c, "color")
 }
 
 func effectiveBool(c *cli.Command, name string) bool {
@@ -114,12 +119,21 @@ func rejectExtraArgs(c *cli.Command) error {
 	return nil
 }
 
-func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON bool) {
-	valueFlags = make(map[string]bool)
+func commandFlagSpecs(cmd *cli.Command) (persistent, local map[string]bool, hasJSON bool) {
+	persistent = make(map[string]bool)
+	local = make(map[string]bool)
 	for _, f := range cmd.Flags {
 		takesVal := false
 		if doc, ok := f.(cli.DocGenerationFlag); ok {
 			takesVal = doc.TakesValue()
+		}
+		isLocal := false
+		if lf, ok := f.(cli.LocalFlag); ok {
+			isLocal = lf.IsLocal()
+		}
+		dst := persistent
+		if isLocal {
+			dst = local
 		}
 		for _, n := range f.Names() {
 			if n == "json" {
@@ -129,14 +143,14 @@ func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON boo
 				continue
 			}
 			if len(n) == 1 {
-				valueFlags["-"+n] = true
+				dst["-"+n] = true
 			} else {
-				valueFlags["-"+n] = true
-				valueFlags["--"+n] = true
+				dst["-"+n] = true
+				dst["--"+n] = true
 			}
 		}
 	}
-	return valueFlags, hasJSON
+	return persistent, local, hasJSON
 }
 
 func findSubcommand(cmd *cli.Command, name string) *cli.Command {
@@ -181,21 +195,28 @@ func applyPrescanFlag(body string, seenJSON *bool) {
 }
 
 func parseVersionFlag(body string) (val, ok bool) {
-	if body == "version" {
+	if body == "version" || body == "V" {
 		return true, true
 	}
 	if raw, hasEq := strings.CutPrefix(body, "version="); hasEq {
 		return parseBoolToken(raw)
 	}
+	if raw, hasEq := strings.CutPrefix(body, "V="); hasEq {
+		return parseBoolToken(raw)
+	}
 	return false, false
 }
 
-func isRootNonJSONArg(cur, root *cli.Command, arg string) bool {
-	return cur == root && (arg == "completion" || arg == "help" || arg == "h")
+func isProfileURLFlag(body string) bool {
+	return body == "profile-url" || strings.HasPrefix(body, "profile-url=")
 }
 
-func applyPrescanRootOrJSON(atRoot bool, body string, seenVersion, seenJSON *bool) {
-	if atRoot {
+func applyPrescanRootOrJSON(cur, root *cli.Command, body string, seenVersion, seenJSON *bool, explicitProfURLCmd **cli.Command) {
+	if isProfileURLFlag(body) {
+		*explicitProfURLCmd = cur
+		return
+	}
+	if cur == root {
 		if v, ok := parseVersionFlag(body); ok {
 			*seenVersion = v
 			return
@@ -206,57 +227,60 @@ func applyPrescanRootOrJSON(atRoot bool, body string, seenVersion, seenJSON *boo
 
 func prescanFlags(root *cli.Command, args []string) runFlags {
 	cur := root
-	valueFlags, hasJSON := commandFlagSpecs(cur)
+	persistentFlags, localFlags, hasJSON := commandFlagSpecs(cur)
 	seenJSON := false
 	seenVersion := false
+	var explicitProfURLCmd *cli.Command
 	sawUnknownPositional := false
-	newsDashDash := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
-			newsDashDash = cur.Name == "news" && !sawUnknownPositional
 			break
 		}
-		if valueFlags[a] {
+		if persistentFlags[a] || localFlags[a] {
+			if body, ok := trimFlagPrefix(a); ok && isProfileURLFlag(body) {
+				explicitProfURLCmd = cur
+			}
 			i++
 			continue
 		}
 		if body, isFlag := trimFlagPrefix(a); isFlag {
-			applyPrescanRootOrJSON(cur == root, body, &seenVersion, &seenJSON)
+			applyPrescanRootOrJSON(cur, root, body, &seenVersion, &seenJSON, &explicitProfURLCmd)
 			continue
 		}
 		if sawUnknownPositional {
 			continue
 		}
-		if isRootNonJSONArg(cur, root, a) {
-			return runFlags{asJSON: false}
+		if cur == root && a == "completion" {
+			return runFlags{asJSON: false, explicitProfURLCmd: explicitProfURLCmd}
 		}
 		if sub := findSubcommand(cur, a); sub != nil {
 			cur = sub
-			subVal, subJSON := commandFlagSpecs(cur)
-			maps.Copy(valueFlags, subVal)
+			subPersistent, subLocal, subJSON := commandFlagSpecs(cur)
+			maps.Copy(persistentFlags, subPersistent)
+			localFlags = subLocal
 			hasJSON = subJSON
 			continue
 		}
 		sawUnknownPositional = true
 	}
 	return runFlags{
-		asJSON:       !seenVersion && hasJSON && seenJSON,
-		newsDashDash: newsDashDash,
+		asJSON:             !seenVersion && hasJSON && seenJSON,
+		explicitProfURLCmd: explicitProfURLCmd,
 	}
 }
 
 func errorCodeFor(err error, exitCode int) (code, hint string) {
 	if exitCode == exitUsage {
-		return "usage_error", "Run with --help for usage."
+		return errs.CodeUsage, "Run with --help for usage."
 	}
-	if apiErr, ok := errors.AsType[*api.Error](err); ok && apiErr.Code != "" {
-		return apiErr.Code, apiErr.Hint
+	if appErr, ok := errors.AsType[*errs.Error](err); ok && appErr.Code != "" {
+		return appErr.Code, appErr.Hint
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout", ""
+		return errs.CodeTimeout, ""
 	}
-	return "runtime_error", ""
+	return errs.CodeRuntime, ""
 }
 
 // Run executes fmind with the supplied argv, streams, and version string,
@@ -269,11 +293,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	if len(args) > 1 {
 		flags = prescanFlags(root, args[1:])
 	}
-	if flags.newsDashDash {
-		if newsCmd := findSubcommand(root, "news"); newsCmd != nil {
-			newsCmd.Commands = nil
-		}
-	}
+	env.explicitProfURLCmd = flags.explicitProfURLCmd
 	err := root.Run(ctx, args)
 	if code, ok := signalExitCode(ctx); ok {
 		return code
@@ -290,8 +310,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 			errCode, hint := errorCodeFor(err, code)
 			_ = writeJSONError(stderr, errCode, msg, hint)
 		} else {
-			if apiErr, ok := errors.AsType[*api.Error](err); ok && apiErr.Hint != "" {
-				msg += ". " + apiErr.Hint
+			if appErr, ok := errors.AsType[*errs.Error](err); ok && appErr.Hint != "" && code != exitUsage {
+				msg += ". " + appErr.Hint
 			}
 			writeErr(stderr, msg)
 		}

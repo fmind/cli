@@ -1,4 +1,4 @@
-module github.com/fmind/cli/v8/tools/capslock
+module github.com/fmind/cli/v9/tools/capslock
 
 go 1.27
 

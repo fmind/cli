@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/fmind/cli/v8/internal/api"
-	"github.com/fmind/cli/v8/internal/render"
+	"github.com/fmind/cli/v9/internal/render"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 type errorEnvelope struct {
@@ -20,7 +20,7 @@ type errorEnvelope struct {
 }
 
 func sanitizeOneLine(msg string) string {
-	escaped := api.EscapeControlChars(msg)
+	escaped := textguard.EscapeControlChars(msg)
 	return strings.Join(strings.Fields(escaped), " ")
 }
 
@@ -59,14 +59,14 @@ func emitJSON(w io.Writer, payload any) error {
 		err error
 	)
 	if isInteractiveTTY(w) {
-		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.WithIndent("  "))
+		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.ReorderRawObjects(true), jsontext.WithIndent("  "))
 	} else {
-		raw, err = json.Marshal(payload, json.Deterministic(true))
+		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.ReorderRawObjects(true))
 	}
 	if err != nil {
 		return err
 	}
-	safe := api.EscapeJSONControls(raw)
+	safe := textguard.EscapeJSONControls(raw)
 	if _, err := w.Write(safe); err != nil {
 		if errors.Is(err, syscall.EPIPE) {
 			return nil

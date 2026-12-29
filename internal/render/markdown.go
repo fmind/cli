@@ -13,7 +13,9 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -46,8 +48,8 @@ func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *i
 		budget = 0
 	}
 	// Reject raw control chars before normalizing CRLF so sequences like \r\r\n or code controls cannot slip through.
-	if api.HasControlChars(source) {
-		return "", &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	if textguard.HasControlChars(source) {
+		return "", errs.Runtime("the website returned terminal control characters")
 	}
 	source = strings.ReplaceAll(source, "\r\n", "\n")
 	srcBytes := []byte(source)
@@ -63,7 +65,7 @@ func renderMarkdownBudget(source string, opts Options, budget int, scanBudget *i
 	}
 	r.renderBlocks(doc, "")
 	if r.overflow {
-		return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", limit)}
+		return "", errs.Runtime(fmt.Sprintf("the rendered output exceeded %d bytes", limit))
 	}
 	return strings.TrimRight(r.out.String(), "\n"), nil
 }
@@ -84,17 +86,17 @@ type astChecker struct {
 func (c *astChecker) checkBytes(b []byte) error {
 	*c.remaining -= len(b)
 	if *c.remaining < 0 {
-		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", c.limit)}
+		return errs.Runtime(fmt.Sprintf("the rendered output exceeded %d bytes", c.limit))
 	}
 	if bytes.IndexByte(b, '&') >= 0 {
 		unescaped := html.UnescapeString(string(b))
-		if strings.ContainsRune(unescaped, '\r') || api.HasControlChars(unescaped) {
-			return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+		if strings.ContainsRune(unescaped, '\r') || textguard.HasControlChars(unescaped) {
+			return errs.Runtime("the website returned terminal control characters")
 		}
 		return nil
 	}
-	if bytes.IndexByte(b, '\r') >= 0 || api.HasControlChars(string(b)) {
-		return &api.Error{Code: "runtime_error", Msg: "the website returned terminal control characters"}
+	if bytes.IndexByte(b, '\r') >= 0 || textguard.HasControlChars(string(b)) {
+		return errs.Runtime("the website returned terminal control characters")
 	}
 	return nil
 }
@@ -111,7 +113,7 @@ func (c *astChecker) checkSegments(segs *text.Segments) error {
 
 func (c *astChecker) checkNode(n ast.Node, depth int) error {
 	if depth > api.MaxDepth {
-		return &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the article Markdown nested over %d levels", api.MaxDepth)}
+		return errs.Runtime(fmt.Sprintf("the article Markdown nested over %d levels", api.MaxDepth))
 	}
 	switch n.(type) {
 	case *ast.FencedCodeBlock, *ast.CodeBlock, *ast.CodeSpan:

@@ -2,12 +2,17 @@ package content
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
 )
+
+// TaxonomyCount pairs a published news category or medium name with its matching link count.
+type TaxonomyCount struct {
+	Name      string `json:"name"`
+	LinkCount int    `json:"link_count"`
+}
 
 func editionText(ed api.NewsEdition) string {
 	return strings.ToLower(strings.Join([]string{ed.Slug, ed.Title, ed.Topic, ed.Description}, " "))
@@ -23,7 +28,6 @@ func itemText(item api.NewsItem) string {
 // SearchNews returns newest-first editions (Date DESC, Slug ASC) containing only links matching
 // every term in query plus optional case-insensitive category and medium filters,
 // alongside the total matching edition count before limit truncation.
-// When filtered, both typed Items and Raw["items"] reflect the matched slice.
 func SearchNews(editions []api.NewsEdition, query, category, medium string, limit int) (shown []api.NewsEdition, total int) {
 	if limit <= 0 || len(editions) == 0 {
 		return []api.NewsEdition{}, 0
@@ -83,52 +87,52 @@ func filterEditionItems(ed api.NewsEdition, terms []string, wantCat, wantMed str
 	if len(items) == 0 {
 		return api.NewsEdition{}, false
 	}
-	if len(items) != len(ed.Items) {
-		rawCopy := maps.Clone(ed.Raw)
-		if rawCopy == nil {
-			rawCopy = make(map[string]any) //allow:dynamic-map forward-compatible /api/news JSON passthrough
-		}
-		rawItems := make([]any, len(items))
-		for i, it := range items {
-			rawItems[i] = it.Raw
-		}
-		rawCopy["items"] = rawItems
-		ed.Items = items
-		ed.Raw = rawCopy
-	}
+	ed.Items = items
 	return ed, true
 }
 
-func collectTaxonomy(editions []api.NewsEdition, extract func(api.NewsItem) []string) []string {
-	seen := make(map[string]bool)
+func collectTaxonomyCounts(editions []api.NewsEdition, extract func(api.NewsItem) []string) []TaxonomyCount {
+	counts := make(map[string]int)
 	for _, ed := range editions {
 		for _, item := range ed.Items {
+			seen := make(map[string]bool)
 			for _, v := range extract(item) {
 				low := strings.ToLower(strings.TrimSpace(v))
-				if low != "" {
+				if low != "" && !seen[low] {
 					seen[low] = true
+					counts[low]++
 				}
 			}
 		}
 	}
-	out := make([]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
+	out := make([]TaxonomyCount, 0, len(counts))
+	for name, n := range counts {
+		out = append(out, TaxonomyCount{Name: name, LinkCount: n})
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, func(a, b TaxonomyCount) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
 	return out
 }
 
-// NewsCategories returns sorted unique lowercase categories published across editions.
-func NewsCategories(editions []api.NewsEdition) []string {
-	return collectTaxonomy(editions, func(item api.NewsItem) []string {
+func taxonomyNames(counts []TaxonomyCount) []string {
+	out := make([]string, len(counts))
+	for i, c := range counts {
+		out[i] = c.Name
+	}
+	return out
+}
+
+// NewsCategoryCounts returns sorted unique lowercase categories with link counts across editions.
+func NewsCategoryCounts(editions []api.NewsEdition) []TaxonomyCount {
+	return collectTaxonomyCounts(editions, func(item api.NewsItem) []string {
 		return item.Categories
 	})
 }
 
-// NewsMediums returns sorted unique lowercase mediums published across editions.
-func NewsMediums(editions []api.NewsEdition) []string {
-	return collectTaxonomy(editions, func(item api.NewsItem) []string {
+// NewsMediumCounts returns sorted unique lowercase mediums with link counts across editions.
+func NewsMediumCounts(editions []api.NewsEdition) []TaxonomyCount {
+	return collectTaxonomyCounts(editions, func(item api.NewsItem) []string {
 		if item.Medium == "" {
 			return nil
 		}
@@ -136,32 +140,22 @@ func NewsMediums(editions []api.NewsEdition) []string {
 	})
 }
 
+// NewsCategories returns sorted unique lowercase categories published across editions.
+func NewsCategories(editions []api.NewsEdition) []string {
+	return taxonomyNames(NewsCategoryCounts(editions))
+}
+
+// NewsMediums returns sorted unique lowercase mediums published across editions.
+func NewsMediums(editions []api.NewsEdition) []string {
+	return taxonomyNames(NewsMediumCounts(editions))
+}
+
 // NewsEditionCandidates returns exact slug match when present, otherwise all slugs containing wanted sorted ascending.
 func NewsEditionCandidates(editions []api.NewsEdition, wanted string) []string {
-	if wanted == "" {
-		return nil
-	}
-	for _, ed := range editions {
-		if ed.Slug == wanted {
-			return []string{wanted}
-		}
-	}
-	var out []string
-	for _, ed := range editions {
-		if strings.Contains(ed.Slug, wanted) {
-			out = append(out, ed.Slug)
-		}
-	}
-	slices.Sort(out)
-	return out
+	return matchSlugCandidates(editions, wanted, func(ed api.NewsEdition) string { return ed.Slug })
 }
 
 // NewsEditionBySlug returns the news edition matching slug, if present.
 func NewsEditionBySlug(editions []api.NewsEdition, slug string) (api.NewsEdition, bool) {
-	for _, ed := range editions {
-		if ed.Slug == slug {
-			return ed, true
-		}
-	}
-	return api.NewsEdition{}, false
+	return findBySlug(editions, slug, func(ed api.NewsEdition) string { return ed.Slug })
 }

@@ -51,7 +51,7 @@ func TestClaimSafeProfileURL(t *testing.T) {
 	modSafety.Test(t, claims.Spec{
 		ID:          "SAFE-PROFILE-URL",
 		Title:       "Invalid or credentialed origin URLs fail offline without leaking secrets",
-		Description: "Non-HTTP schemes and FMIND_PROFILE_URL values containing userinfo fail closed with exit code 1, empty stdout, and a single sanitized fmind: stderr line.",
+		Description: "Non-HTTP schemes and --profile-url / FMIND_PROFILE_URL values containing userinfo fail closed with exit code 2, empty stdout, and a single sanitized fmind: stderr line.",
 		Tags:        []string{"cli", "security"},
 	}, func(c *claims.C) {
 		cases := []struct {
@@ -64,7 +64,7 @@ func TestClaimSafeProfileURL(t *testing.T) {
 		for _, tc := range cases {
 			c.Case(claims.Case{Name: tc.name, Params: claims.Params{"case": tc.name}}, func(sub *claims.C) {
 				res := runCLI(sub, tc.url, nil, "--no-color", "whoami")
-				if res.code != 1 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "valid http(s) URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
+				if res.code != 2 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "valid http(s) URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
 					sub.Fatalf("%s got %+v", tc.name, res)
 				}
 			})

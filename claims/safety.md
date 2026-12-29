@@ -52,7 +52,7 @@ Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go
 
 ## SAFE-PROFILE-URL: Invalid or credentialed origin URLs fail offline without leaking secrets
 
-Non-HTTP schemes and FMIND_PROFILE_URL values containing userinfo fail closed with exit code 1, empty stdout, and a single sanitized fmind: stderr line.
+Non-HTTP schemes and --profile-url / FMIND_PROFILE_URL values containing userinfo fail closed with exit code 2, empty stdout, and a single sanitized fmind: stderr line.
 
 | Case           | case             | Status        |
 | -------------- | ---------------- | ------------- |

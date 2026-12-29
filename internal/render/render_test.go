@@ -7,8 +7,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/fmind/cli/v8/internal/api"
-	"github.com/fmind/cli/v8/internal/render"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/content"
+	"github.com/fmind/cli/v9/internal/render"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 func sampleProfile() *api.Profile {
@@ -112,7 +114,7 @@ func TestMarkdownAndEntityControls(t *testing.T) {
 			t.Errorf("expected entity %s rejection in prose", entity)
 		}
 		lit, err := render.ArticleBody("```html\n"+entity+"\n```\n", render.Options{})
-		if err != nil || !strings.Contains(lit, entity) || api.HasControlChars(lit) {
+		if err != nil || !strings.Contains(lit, entity) || textguard.HasControlChars(lit) {
 			t.Errorf("code block entity %s got (%q, %v)", entity, lit, err)
 		}
 	}
@@ -378,6 +380,16 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	}
 	if out := render.News(nil, "", "", opts); out != "no news edition matches" {
 		t.Fatalf("empty News = %q", out)
+	}
+	taxOut := render.NewsTaxonomy("--category", "no category published", []content.TaxonomyCount{
+		{Name: "agents", LinkCount: 1},
+		{Name: "security", LinkCount: 3},
+	}, opts)
+	if !strings.Contains(taxOut, "1 link ") || !strings.Contains(taxOut, "3 links") || !strings.Contains(taxOut, "fmind news --category") {
+		t.Fatalf("NewsTaxonomy = %q", taxOut)
+	}
+	if out := render.NewsTaxonomy("--category", "no category published", nil, opts); out != "no category published" {
+		t.Fatalf("empty NewsTaxonomy = %q", out)
 	}
 
 	empty := &api.Profile{}
@@ -667,6 +679,41 @@ func TestColoredHeadingAndTableHeaderNestedStyles(t *testing.T) {
 	}
 }
 
+func TestMarkdownDeepNestingStress(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"deep blockquotes", strings.Repeat("> ", 20000) + "leaf\n"},
+		{"deep emphasis", strings.Repeat("*", 20000) + "leaf" + strings.Repeat("*", 20000) + "\n"},
+		{"deep links", strings.Repeat("[", 20000) + "leaf" + strings.Repeat("](https://example.test)", 20000) + "\n"},
+		{"deep nested lists", func() string {
+			var b strings.Builder
+			for i := range 200 {
+				b.WriteString(strings.Repeat("  ", i))
+				b.WriteString("- item\n")
+			}
+			return b.String()
+		}()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := render.ArticleBody(tc.src, render.Options{Color: false, Width: 80})
+			if err == nil && len(out) > api.MaxBytes {
+				t.Fatalf("%s exceeded MaxBytes: %d", tc.name, len(out))
+			}
+			if tc.name == "deep blockquotes" || tc.name == "deep nested lists" {
+				if err == nil || !strings.Contains(err.Error(), "nested over") {
+					t.Fatalf("%s got err=%v, want nested over error", tc.name, err)
+				}
+			}
+		})
+	}
+}
+
 func FuzzArticleBody(f *testing.F) {
 	for _, seed := range []struct {
 		src   string
@@ -699,7 +746,7 @@ func FuzzArticleBody(f *testing.F) {
 			if strings.ContainsRune(plain1, '\x1b') {
 				t.Fatalf("plain Markdown leaked ESC sequence: %q", plain1)
 			}
-			if api.HasControlChars(plain1) {
+			if textguard.HasControlChars(plain1) {
 				t.Fatalf("plain Markdown leaked control char: %q", plain1)
 			}
 		}

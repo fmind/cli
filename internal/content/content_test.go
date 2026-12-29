@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fmind/cli/v8/internal/api"
-	"github.com/fmind/cli/v8/internal/content"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/content"
 )
 
 func TestLatestAndSearchArticles(t *testing.T) {
@@ -60,24 +60,21 @@ func TestSearchNewsAndTaxonomy(t *testing.T) {
 		{
 			Slug: "2024-08-16-b", Date: "2024-08-16", Title: "August 16 B", Topic: "Summit",
 			Items: []api.NewsItem{
-				{Title: "Paper", Domain: "arxiv.example", Description: "Research note", URL: "https://arxiv.example/1", Medium: "paper", Categories: []string{"models"}, Raw: map[string]any{"title": "Paper"}},
+				{Title: "Paper", Domain: "arxiv.example", Description: "Research note", URL: "https://arxiv.example/1", Medium: "paper", Categories: []string{"models"}},
 			},
-			Raw: map[string]any{"slug": "2024-08-16-b", "items": []any{map[string]any{"title": "Paper"}}},
 		},
 		{
 			Slug: "2024-08-16-a", Date: "2024-08-16", Title: "August 16 A", Description: "Daily briefing",
 			Items: []api.NewsItem{
-				{Title: "Latest", Domain: "lat.example", Description: "Release", URL: "https://lat.example/1", Medium: "article", Categories: []string{"agents"}, Raw: map[string]any{"title": "Latest"}},
+				{Title: "Latest", Domain: "lat.example", Description: "Release", URL: "https://lat.example/1", Medium: "article", Categories: []string{"agents", "Agents"}},
 			},
-			Raw: map[string]any{"slug": "2024-08-16-a", "items": []any{map[string]any{"title": "Latest"}}},
 		},
 		{
 			Slug: "2024-07-01", Date: "2024-07-01", Title: "July 1, 2024",
 			Items: []api.NewsItem{
-				{Title: "Security", Domain: "sec.example", Description: "Supply chain advisory", URL: "https://sec.example/1", Medium: "article", Categories: []string{"security", "agents"}, Raw: map[string]any{"title": "Security"}},
-				{Title: "Tooling", Domain: "ag.example", Description: "Other topic", URL: "https://ag.example/1", Medium: "code", Categories: []string{"engineering"}, Raw: map[string]any{"title": "Tooling"}},
+				{Title: "Security", Domain: "sec.example", Description: "Supply chain advisory", URL: "https://sec.example/1", Medium: "article", Categories: []string{"security", "agents"}},
+				{Title: "Tooling", Domain: "ag.example", Description: "Other topic", URL: "https://ag.example/1", Medium: "code", Categories: []string{"engineering"}},
 			},
-			Raw: map[string]any{"slug": "2024-07-01", "items": []any{map[string]any{"title": "Security"}, map[string]any{"title": "Tooling"}}},
 		},
 	}
 
@@ -96,10 +93,6 @@ func TestSearchNewsAndTaxonomy(t *testing.T) {
 	if got, tot := content.SearchNews(padded, "", "agents", "article", 10); len(got) != 1 || tot != 1 {
 		t.Fatalf("padded taxonomy match got (%d, %d), want (1, 1)", len(got), tot)
 	}
-	rawItems, _ := filtered[0].Raw["items"].([]any)
-	if len(rawItems) != 1 {
-		t.Fatalf("Raw[items] not filtered: %+v", rawItems)
-	}
 	topicMatch, topicTotal := content.SearchNews(editions, "summit", "", "", 10)
 	if len(topicMatch) != 1 || topicTotal != 1 || topicMatch[0].Slug != "2024-08-16-b" {
 		t.Fatalf("topic match got (%+v, %d)", topicMatch, topicTotal)
@@ -112,6 +105,23 @@ func TestSearchNewsAndTaxonomy(t *testing.T) {
 	}
 	if got, want := content.NewsCategories(editions), []string{"agents", "engineering", "models", "security"}; !slices.Equal(got, want) {
 		t.Fatalf("NewsCategories = %v, want %v", got, want)
+	}
+	wantCatCounts := []content.TaxonomyCount{
+		{Name: "agents", LinkCount: 2},
+		{Name: "engineering", LinkCount: 1},
+		{Name: "models", LinkCount: 1},
+		{Name: "security", LinkCount: 1},
+	}
+	if got := content.NewsCategoryCounts(editions); !slices.Equal(got, wantCatCounts) {
+		t.Fatalf("NewsCategoryCounts = %+v, want %+v", got, wantCatCounts)
+	}
+	wantMedCounts := []content.TaxonomyCount{
+		{Name: "article", LinkCount: 2},
+		{Name: "code", LinkCount: 1},
+		{Name: "paper", LinkCount: 1},
+	}
+	if got := content.NewsMediumCounts(editions); !slices.Equal(got, wantMedCounts) {
+		t.Fatalf("NewsMediumCounts = %+v, want %+v", got, wantMedCounts)
 	}
 	if got, want := content.NewsMediums(editions), []string{"article", "code", "paper"}; !slices.Equal(got, want) {
 		t.Fatalf("NewsMediums = %v, want %v", got, want)

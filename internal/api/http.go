@@ -13,6 +13,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 type (
@@ -111,12 +114,12 @@ func ipPinControl(loopbackOnly bool) func(context.Context, string, string, sysca
 		}
 		if loopbackOnly {
 			if ip.Zone() != "" || !ip.Unmap().IsLoopback() {
-				return &Error{Code: "runtime_error", Msg: "refusing non-loopback address for loopback origin"}
+				return errs.Runtime("refusing non-loopback address for loopback origin")
 			}
 			return nil
 		}
 		if IsBlockedIP(ip) {
-			return &Error{Code: "runtime_error", Msg: "refusing connection to a non-public IP address"}
+			return errs.Runtime("refusing connection to a non-public IP address")
 		}
 		return nil
 	}
@@ -138,14 +141,14 @@ func pinnedDialContext(timeout time.Duration, allowLoopback bool) func(context.C
 		}
 		conn, err := dialer.DialContext(ctx, network, addr)
 		if err != nil {
-			if apiErr, ok := errors.AsType[*Error](err); ok {
+			if apiErr, ok := errors.AsType[*errs.Error](err); ok {
 				return nil, apiErr
 			}
 			if errors.Is(ctx.Err(), context.Canceled) {
 				return nil, ctx.Err()
 			}
 			if IsTimeout(ctx, err) {
-				return nil, &Error{Code: "timeout", Msg: "the website request timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
+				return nil, errs.Timeout("the website request timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
 			}
 			return nil, err
 		}
@@ -182,20 +185,20 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	if req.Response != nil {
-		if loc := req.Response.Header.Get("Location"); loc != "" && HasControlChars(loc) {
-			return &Error{Code: "runtime_error", Msg: "the website redirected to an unsafe URL"}
+		if loc := req.Response.Header.Get("Location"); loc != "" && textguard.HasControlChars(loc) {
+			return errs.Runtime("the website redirected to an unsafe URL")
 		}
 	}
 	source := via[len(via)-1].URL
 	target, err := ValidateHTTPURL(req.URL.String())
 	if err != nil {
-		return &Error{Code: "runtime_error", Msg: "the website redirected to an unsafe URL"}
+		return errs.Runtime("the website redirected to an unsafe URL")
 	}
 	if strings.EqualFold(source.Scheme, "https") && !strings.EqualFold(target.Scheme, "https") {
-		return &Error{Code: "runtime_error", Msg: "the website redirected from HTTPS to plain HTTP"}
+		return errs.Runtime("the website redirected from HTTPS to plain HTTP")
 	}
 	if !sameAllowedOrigin(via[0].URL, target) || !sameAllowedOrigin(source, target) {
-		return &Error{Code: "runtime_error", Msg: "the website redirected to an unsafe URL"}
+		return errs.Runtime("the website redirected to an unsafe URL")
 	}
 	for _, h := range sensitiveRedirectHeaders {
 		req.Header.Del(h)
@@ -214,7 +217,7 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
-		return nil, &Error{Code: "runtime_error", Msg: "FMIND_PROFILE_URL must be a valid http(s) URL without credentials"}
+		return nil, errs.Usage("--profile-url / FMIND_PROFILE_URL must be a valid http(s) URL without credentials")
 	}
 	req.Header.Set("User-Agent", UserAgent(c.version))
 	req.Header.Set("Accept", accept)
@@ -226,34 +229,34 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		if apiErr, ok := errors.AsType[*Error](err); ok {
+		if apiErr, ok := errors.AsType[*errs.Error](err); ok {
 			return nil, apiErr
 		}
 		if IsTimeout(ctx, err) {
-			return nil, &Error{Code: "timeout", Msg: "the website request timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
+			return nil, errs.Timeout("the website request timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
 		}
-		return nil, &Error{Code: "runtime_error", Msg: "could not read the website; check your connection and FMIND_PROFILE_URL"}
+		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &Error{Code: "runtime_error", Msg: fmt.Sprintf("the website returned HTTP %d", resp.StatusCode)}
+		return nil, errs.Runtime(fmt.Sprintf("the website returned HTTP %d", resp.StatusCode))
 	}
 	if resp.ContentLength > MaxBytes {
-		return nil, &Error{Code: "runtime_error", Msg: fmt.Sprintf("the website returned more than %d bytes", MaxBytes)}
+		return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBytes+1))
 	if err != nil {
 		if IsTimeout(ctx, err) {
-			return nil, &Error{Code: "timeout", Msg: "the website request timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
+			return nil, errs.Timeout("the website request timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
 		}
-		return nil, &Error{Code: "runtime_error", Msg: "could not read the website; check your connection and FMIND_PROFILE_URL"}
+		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
 	}
 	if len(data) > MaxBytes {
-		return nil, &Error{Code: "runtime_error", Msg: fmt.Sprintf("the website returned more than %d bytes", MaxBytes)}
+		return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
 	}
 	if resp.ContentLength >= 0 && int64(len(data)) != resp.ContentLength {
-		return nil, &Error{Code: "runtime_error", Msg: "could not read the website; check your connection and FMIND_PROFILE_URL"}
+		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
 	}
 	return data, nil
 }

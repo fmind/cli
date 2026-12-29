@@ -198,23 +198,24 @@ func TestClaimMCPError(t *testing.T) {
 	modMCP.Test(t, claims.Spec{
 		ID:          "MCP-ERROR",
 		Title:       "MCP startup failures report a clean error without leaking credentials",
-		Description: "Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one fmind: stderr line without tracebacks or userinfo.",
+		Description: "Invalid and credentialed origin URLs fail offline with exit code 2, and unreachable MCP servers exit with code 1, always emitting empty stdout and one fmind: stderr line without tracebacks or userinfo.",
 		Tags:        []string{"mcp", "security"},
 	}, func(c *claims.C) {
 		cases := []struct {
-			name   string
-			url    string
-			expect string
+			name     string
+			url      string
+			wantCode int
+			expect   string
 		}{
-			{"invalid-url", "invalid", "valid http(s) URL"},
-			{"credentialed-url", "http://user:synth-pass@127.0.0.1/api/profile", "valid http(s) URL"}, // betterleaks:allow (synthetic credential)
-			{"unreachable", closedProfileURL(c), "could not connect"},
+			{"invalid-url", "invalid", 2, "valid http(s) URL"},
+			{"credentialed-url", "http://user:synth-pass@127.0.0.1/api/profile", 2, "valid http(s) URL"}, // betterleaks:allow (synthetic credential)
+			{"unreachable", closedProfileURL(c), 1, "could not connect"},
 		}
 		for _, tc := range cases {
 			c.Case(claims.Case{Name: tc.name, Params: claims.Params{"case": tc.name}}, func(sub *claims.C) {
 				res := runCLI(sub, tc.url, nil, "mcp")
-				if res.code != 1 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, tc.expect) || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
-					sub.Fatalf("%s got %+v", tc.name, res)
+				if res.code != tc.wantCode || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, tc.expect) || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
+					sub.Fatalf("%s got %+v (want code %d)", tc.name, res, tc.wantCode)
 				}
 			})
 		}

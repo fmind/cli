@@ -1,4 +1,4 @@
-module github.com/fmind/cli/v8/tools/govulncheck
+module github.com/fmind/cli/v9/tools/govulncheck
 
 go 1.27
 

@@ -10,6 +10,9 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 const (
@@ -54,22 +57,6 @@ var nonGlobalPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),
 }
 
-// Error reports a user-safe operational or validation error suitable for stderr or JSON error envelopes.
-type Error struct {
-	Code string
-	Msg  string
-	Hint string
-	Err  error
-}
-
-func (e *Error) Error() string {
-	return e.Msg
-}
-
-func (e *Error) Unwrap() error {
-	return e.Err
-}
-
 // IsLoopbackHost reports whether host is localhost or a loopback IP literal.
 func IsLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
@@ -105,124 +92,11 @@ func UserAgent(version string) string {
 	return fmt.Sprintf("fmind/%s (+https://github.com/fmind/cli)", version)
 }
 
-// IsControlRune reports whether r is a terminal control, C1, DEL, Unicode line/paragraph separator, or bidi spoof rune.
-// Tabs and LF are allowed; bare CR is checked separately by HasControlChars.
-func IsControlRune(r rune) bool {
-	if r <= 0x08 || r == 0x0b || r == 0x0c || (r >= 0x0e && r <= 0x1f) {
-		return true
-	}
-	if r >= 0x7f && r <= 0x9f {
-		return true
-	}
-	return r == 0x061c || r == 0x200e || r == 0x200f || r == 0x2028 || r == 0x2029 || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
-}
-
-// HasControlChars reports whether s contains disallowed terminal control characters,
-// bare carriage returns (CR not followed by LF), or Unicode bidirectional spoof characters.
-func HasControlChars(s string) bool {
-	for i := 0; i < len(s); {
-		b := s[i]
-		if (b >= 0x20 && b <= 0x7e) || b == '\t' || b == '\n' {
-			i++
-			continue
-		}
-		if b == '\r' {
-			if i+1 >= len(s) || s[i+1] != '\n' {
-				return true
-			}
-			i += 2
-			continue
-		}
-		if b < 0x80 {
-			return true
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			i++
-			continue
-		}
-		if IsControlRune(r) {
-			return true
-		}
-		i += size
-	}
-	return false
-}
-
-// EscapeControlChars escapes control, C1, DEL, bidi, and bare CR characters for safe stderr display.
-func EscapeControlChars(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		if s[i] == '\r' {
-			if i+1 >= len(s) || s[i+1] != '\n' {
-				b.WriteString(`\r`)
-				i++
-				continue
-			}
-			b.WriteString("\r\n")
-			i += 2
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			fmt.Fprintf(&b, `\x%02x`, s[i])
-			i++
-			continue
-		}
-		if IsControlRune(r) {
-			writeEscapedRune(&b, r)
-			i += size
-			continue
-		}
-		b.WriteString(s[i : i+size])
-		i += size
-	}
-	return b.String()
-}
-
-// EscapeJSONControls escapes any literal C0, C1, DEL, or bidi control runes remaining in JSON text.
-func EscapeJSONControls(raw []byte) []byte {
-	var b strings.Builder
-	b.Grow(len(raw))
-	for i := 0; i < len(raw); {
-		if raw[i] == '\r' {
-			if i+1 >= len(raw) || raw[i+1] != '\n' {
-				b.WriteString(`\u000d`)
-				i++
-				continue
-			}
-			b.WriteString("\r\n")
-			i += 2
-			continue
-		}
-		r, size := utf8.DecodeRune(raw[i:])
-		if IsControlRune(r) {
-			fmt.Fprintf(&b, `\u%04x`, r)
-			i += size
-			continue
-		}
-		b.Write(raw[i : i+size])
-		i += size
-	}
-	return []byte(b.String())
-}
-
-func writeEscapedRune(b *strings.Builder, r rune) {
-	switch {
-	case r <= 0xff:
-		fmt.Fprintf(b, `\x%02x`, r)
-	case r <= 0xffff:
-		fmt.Fprintf(b, `\u%04x`, r)
-	default:
-		fmt.Fprintf(b, `\U%08x`, r)
-	}
-}
-
 // ValidateHTTPURL validates that raw is an http(s) URL without credentials, whitespace, or controls.
+// Syntactically invalid URLs fail with errs.CodeUsage (exit code 2); non-public IP literals fail with errs.CodeRuntime (exit code 1).
 func ValidateHTTPURL(raw string) (*url.URL, error) {
-	invalid := &Error{Msg: "FMIND_PROFILE_URL must be a valid http(s) URL without credentials"}
-	if raw == "" || HasControlChars(raw) {
+	invalid := errs.Usage("--profile-url / FMIND_PROFILE_URL must be a valid http(s) URL without credentials")
+	if raw == "" || !utf8.ValidString(raw) || textguard.HasControlChars(raw) {
 		return nil, invalid
 	}
 	for _, r := range raw {
@@ -240,7 +114,7 @@ func ValidateHTTPURL(raw string) (*url.URL, error) {
 	if u.Hostname() == "" || u.User != nil {
 		return nil, invalid
 	}
-	if strings.Contains(u.Host, "%") || strings.Contains(u.Hostname(), "%") {
+	if strings.Contains(u.Host, "%") {
 		return nil, invalid
 	}
 	if port := u.Port(); port != "" {
@@ -251,7 +125,7 @@ func ValidateHTTPURL(raw string) (*url.URL, error) {
 	}
 	if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
 		if !IsLoopbackHost(u.Hostname()) && IsBlockedIP(addr) {
-			return nil, &Error{Code: "runtime_error", Msg: "refusing connection to a non-public IP address"}
+			return nil, errs.Runtime("refusing connection to a non-public IP address")
 		}
 	}
 	return u, nil
@@ -273,7 +147,7 @@ func OriginURL(profileURL, path string) (string, error) {
 // ArticleURL returns the Markdown source URL for a validated article slug.
 func ArticleURL(profileURL, slug string) (string, error) {
 	if !SlugPattern.MatchString(slug) {
-		return "", &Error{Msg: fmt.Sprintf("not an article slug: %q", slug)}
+		return "", errs.Runtime(fmt.Sprintf("not an article slug: %q", slug))
 	}
 	return OriginURL(profileURL, "/articles/"+slug+".md")
 }
@@ -287,12 +161,12 @@ func NewsMarkdownURL(profileURL string, edition NewsEdition) (string, error) {
 	if edition.MarkdownURL != "" {
 		target, err := ValidateHTTPURL(edition.MarkdownURL)
 		if err != nil || !sameAllowedOrigin(base, target) {
-			return "", &Error{Code: "runtime_error", Msg: "the news edition markdown_url points to an unsafe origin"}
+			return "", errs.Runtime("the news edition markdown_url points to an unsafe origin")
 		}
 		return target.String(), nil
 	}
 	if !SlugPattern.MatchString(edition.Slug) {
-		return "", &Error{Msg: fmt.Sprintf("not a news edition slug: %q", edition.Slug)}
+		return "", errs.Runtime(fmt.Sprintf("not a news edition slug: %q", edition.Slug))
 	}
 	return OriginURL(profileURL, "/news/"+edition.Slug+".md")
 }

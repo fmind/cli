@@ -1,10 +1,11 @@
-// Command covcheck runs the offline Go test suite with merged unit and
-// black-box GOCOVERDIR coverage and enforces coverage floors.
+// Command tasks runs repository verification tasks, including the unified
+// test, claims-drift, and merged unit/black-box GOCOVERDIR coverage gate.
 package main
 
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +24,6 @@ import (
 const (
 	minTotalCoverage   = 80.0
 	minPackageCoverage = 70.0
-	modulePrefix       = "github.com/fmind/cli/v8/"
 )
 
 var (
@@ -36,8 +36,17 @@ type packageCoverage struct {
 	percent float64
 }
 
-func shortPkg(pkg string) string {
-	return strings.TrimPrefix(pkg, modulePrefix)
+type testEvent struct {
+	Action     string  `json:"Action"`
+	Package    string  `json:"Package"`
+	ImportPath string  `json:"ImportPath"`
+	Test       string  `json:"Test"`
+	Elapsed    float64 `json:"Elapsed"`
+	Output     string  `json:"Output"`
+}
+
+func shortPkg(module, pkg string) string {
+	return strings.TrimPrefix(pkg, strings.TrimSuffix(module, "/")+"/")
 }
 
 func runCmdOutput(ctx context.Context, name string, args ...string) (string, error) {
@@ -54,23 +63,38 @@ func runCmdOutput(ctx context.Context, name string, args ...string) (string, err
 	return out.String(), nil
 }
 
-func listProductionPackages(ctx context.Context) ([]string, error) {
-	raw, err := runCmdOutput(ctx, "go", "list", "./cmd/...", "./internal/...")
-	if err != nil {
-		return nil, err
-	}
+func parseModuleAndPackages(raw string) (string, []string, error) {
+	var module string
 	var pkgs []string
 	for line := range strings.SplitSeq(raw, "\n") {
-		pkg := strings.TrimSpace(line)
-		if pkg == "" || strings.HasSuffix(pkg, "/internal/covcheck") || strings.HasSuffix(pkg, "/internal/smoke") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		modPart, pkgPart, hasTab := strings.Cut(trimmed, "\t")
+		if !hasTab {
+			pkgPart = trimmed
+		} else if module == "" && strings.TrimSpace(modPart) != "" {
+			module = strings.TrimSpace(modPart)
+		}
+		pkg := strings.TrimSpace(pkgPart)
+		if pkg == "" {
 			continue
 		}
 		pkgs = append(pkgs, pkg)
 	}
 	if len(pkgs) == 0 {
-		return nil, errors.New("no production packages discovered under cmd and internal")
+		return "", nil, errors.New("no production packages discovered under cmd/fmind and internal")
 	}
-	return pkgs, nil
+	return module, pkgs, nil
+}
+
+func listProductionPackages(ctx context.Context) (string, []string, error) {
+	raw, err := runCmdOutput(ctx, "go", "list", "-f", "{{if .Module}}{{.Module.Path}}{{end}}\t{{.ImportPath}}", "./cmd/fmind", "./internal/...")
+	if err != nil {
+		return "", nil, err
+	}
+	return parseModuleAndPackages(raw)
 }
 
 func collectCovDirs(root string) ([]string, error) {
@@ -135,7 +159,53 @@ func parseCovdataTotal(raw string) (float64, error) {
 	return 0, errors.New("covdata func returned no total coverage line")
 }
 
-func checkFloors(prodPkgs []string, pkgs []packageCoverage, total float64, stdout, stderr io.Writer) error {
+func pkgLabel(module, pkg string) string {
+	name := shortPkg(module, pkg)
+	if name == module {
+		return "."
+	}
+	return name
+}
+
+func summarizeTestJSON(module string, raw []byte, failed bool, stdout, stderr io.Writer) {
+	var passedPkgs, passedTests int
+	var failBuf strings.Builder
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		var ev testEvent
+		if err := json.Unmarshal([]byte(trimmed), &ev); err != nil {
+			if failed {
+				failBuf.WriteString(line + "\n")
+			}
+			continue
+		}
+		switch {
+		case ev.Action == "pass" && ev.Test == "":
+			passedPkgs++
+			_, _ = fmt.Fprintf(stdout, "ok  \t%s (%.2fs)\n", pkgLabel(module, ev.Package), ev.Elapsed)
+		case ev.Action == "pass":
+			passedTests++
+		case (ev.Action == "fail" || ev.Action == "build-fail") && ev.Test == "":
+			pkg := ev.Package
+			if pkg == "" {
+				pkg = ev.ImportPath
+			}
+			_, _ = fmt.Fprintf(stderr, "FAIL\t%s (%.2fs)\n", pkgLabel(module, pkg), ev.Elapsed)
+		case (ev.Action == "output" || ev.Action == "build-output") && failed:
+			failBuf.WriteString(ev.Output)
+		}
+	}
+	if failed {
+		_, _ = io.WriteString(stderr, failBuf.String())
+		return
+	}
+	_, _ = fmt.Fprintf(stdout, "Tests: %d passed across %d packages\n", passedTests, passedPkgs)
+}
+
+func checkFloors(module string, prodPkgs []string, pkgs []packageCoverage, total float64, stdout, stderr io.Writer) error {
 	if len(pkgs) == 0 {
 		return errors.New("no package coverage entries to check")
 	}
@@ -146,7 +216,7 @@ func checkFloors(prodPkgs []string, pkgs []packageCoverage, total float64, stdou
 	var missing []string
 	for _, pkg := range prodPkgs {
 		if !seen[pkg] {
-			missing = append(missing, shortPkg(pkg))
+			missing = append(missing, shortPkg(module, pkg))
 		}
 	}
 	slices.Sort(missing)
@@ -164,14 +234,14 @@ func checkFloors(prodPkgs []string, pkgs []packageCoverage, total float64, stdou
 		}
 	}
 	if _, err := fmt.Fprintf(stdout, "Coverage: %.1f%% total (floor: %.1f%%, min package: %.1f%%, lowest: %s %.1f%%)\n",
-		total, minTotalCoverage, minPackageCoverage, shortPkg(lowest.pkg), lowest.percent); err != nil {
+		total, minTotalCoverage, minPackageCoverage, shortPkg(module, lowest.pkg), lowest.percent); err != nil {
 		return err
 	}
 	if len(missing) == 0 && total >= minTotalCoverage && len(below) == 0 {
 		return nil
 	}
 	for _, pc := range below {
-		_, _ = fmt.Fprintf(stderr, "coverage below floor: %s is %.1f%% (< %.1f%%)\n", shortPkg(pc.pkg), pc.percent, minPackageCoverage)
+		_, _ = fmt.Fprintf(stderr, "coverage below floor: %s is %.1f%% (< %.1f%%)\n", shortPkg(module, pc.pkg), pc.percent, minPackageCoverage)
 	}
 	if total < minTotalCoverage {
 		_, _ = fmt.Fprintf(stderr, "coverage below floor: total is %.1f%% (< %.1f%%)\n", total, minTotalCoverage)
@@ -179,8 +249,8 @@ func checkFloors(prodPkgs []string, pkgs []packageCoverage, total float64, stdou
 	return errors.New("coverage gate failed")
 }
 
-func run(ctx context.Context, stdout, stderr io.Writer) error {
-	prodPkgs, err := listProductionPackages(ctx)
+func runCoverage(ctx context.Context, stdout, stderr io.Writer) error {
+	module, prodPkgs, err := listProductionPackages(ctx)
 	if err != nil {
 		return err
 	}
@@ -201,16 +271,28 @@ func run(ctx context.Context, stdout, stderr io.Writer) error {
 	pkgCSV := strings.Join(prodPkgs, ",")
 
 	testArgs := []string{
-		"test", "-race", "-count=1", "-shuffle=on",
+		"test", "-json", "-race", "-count=1", "-shuffle=on",
 		"-cover", "-covermode=atomic", "-coverpkg=" + pkgCSV,
 		"./...", "-args", "-test.gocoverdir=" + unitDir,
 	}
 	testCmd := exec.CommandContext(ctx, "go", testArgs...) //nolint:gosec // invokes the local Go toolchain with fixed binary name and discovered packages
-	testCmd.Stdout = stdout
+	var testJSON bytes.Buffer
+	testCmd.Stdout = &testJSON
 	testCmd.Stderr = stderr
 	testCmd.Env = append(os.Environ(), "TZ=UTC", "FMIND_TEST_GOCOVERDIR="+blackboxDir)
-	if err := testCmd.Run(); err != nil {
-		return fmt.Errorf("coverage test run failed: %w", err)
+	testErr := testCmd.Run()
+	summarizeTestJSON(module, testJSON.Bytes(), testErr != nil, stdout, stderr)
+	if testErr != nil {
+		return fmt.Errorf("coverage test run failed: %w", testErr)
+	}
+
+	claimsCmd := exec.CommandContext(ctx, "go", "tool", "go-claims", "check", "-stdin")
+	claimsCmd.Stdin = bytes.NewReader(testJSON.Bytes())
+	claimsCmd.Stdout = stdout
+	claimsCmd.Stderr = stderr
+	claimsCmd.Env = append(os.Environ(), "TZ=UTC")
+	if err := claimsCmd.Run(); err != nil {
+		return fmt.Errorf("claims drift check failed: %w", err)
 	}
 
 	unitDirs, err := collectCovDirs(unitDir)
@@ -249,15 +331,22 @@ func run(ctx context.Context, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return checkFloors(prodPkgs, pkgs, total, stdout, stderr)
+	return checkFloors(module, prodPkgs, pkgs, total, stdout, stderr)
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || (len(args) == 1 && args[0] == "coverage") {
+		return runCoverage(ctx, stdout, stderr)
+	}
+	return fmt.Errorf("unknown task %q (expected coverage)", strings.Join(args, " "))
 }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Stdout, os.Stderr)
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "covcheck: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "tasks: %v\n", err)
 		os.Exit(1)
 	}
 }

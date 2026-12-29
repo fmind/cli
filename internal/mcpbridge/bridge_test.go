@@ -15,8 +15,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v8/internal/api"
-	"github.com/fmind/cli/v8/internal/mcpbridge"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/mcpbridge"
 )
 
 type echoArgs struct {
@@ -480,7 +481,7 @@ func TestServeEndToEndAndErrors(t *testing.T) {
 	t.Cleanup(slowSrv.Close)
 	t.Cleanup(func() { close(slowDone) })
 	err := mcpbridge.Serve(t.Context(), slowSrv.URL+"/api/profile", "7.0.0", 40*time.Millisecond, nil)
-	if apiErr, ok := errors.AsType[*api.Error](err); !ok || apiErr.Code != "timeout" {
+	if apiErr, ok := errors.AsType[*errs.Error](err); !ok || apiErr.Code != errs.CodeTimeout {
 		t.Fatalf("Serve timeout got %v, want typed timeout error", err)
 	}
 

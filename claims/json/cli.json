@@ -213,7 +213,7 @@
         "path": "claim_cli_test.go"
       },
       "status": "implemented",
-      "summary": "Passing --version prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.",
+      "summary": "Passing --version or -V prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.",
       "tags": [
         "cli"
       ],

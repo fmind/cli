@@ -73,7 +73,7 @@ func TestClaimContentLimits(t *testing.T) {
 			if articlesDefault != 6 || total != 12 || !trunc {
 				c.Fatalf("articles defaults got shown=%d total=%d truncated=%v", articlesDefault, total, trunc)
 			}
-			searchDefault, total, trunc = decodeFieldLen("articles", "articles", "agent", "--json")
+			searchDefault, total, trunc = decodeFieldLen("articles", "articles", "-q", "agent", "--json")
 			if searchDefault != 10 || total != 12 || !trunc {
 				c.Fatalf("filtered articles defaults got shown=%d total=%d truncated=%v", searchDefault, total, trunc)
 			}
@@ -81,7 +81,7 @@ func TestClaimContentLimits(t *testing.T) {
 			if newsDefault != 1 || total != 12 || !trunc {
 				c.Fatalf("news defaults got shown=%d total=%d truncated=%v", newsDefault, total, trunc)
 			}
-			newsSearchDefault, total, trunc = decodeFieldLen("editions", "news", "agent", "--json")
+			newsSearchDefault, total, trunc = decodeFieldLen("editions", "news", "-q", "agent", "--json")
 			if newsSearchDefault != 10 || total != 12 || !trunc {
 				c.Fatalf("news search defaults got shown=%d total=%d truncated=%v", newsSearchDefault, total, trunc)
 			}
@@ -119,17 +119,17 @@ func TestClaimContentSearch(t *testing.T) {
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-SEARCH",
 		Title:       "Article search matches terms and tags case-insensitively and rejects unknown tags",
-		Description: "fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
+		Description: "fmind articles tags prints articles --tag hints, fmind articles filters by -q/--query terms and case-insensitive --tag, and an unknown --tag fails closed listing published tags.",
 		Tags:        []string{"cli", "content"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
 
-		c.Step("List published tags and filter articles by multiple terms plus case-insensitive --tag", func() {
-			tagsOut := runCLI(c, site.profileURL(), nil, "--no-color", "tags")
+		c.Step("List published tags and filter articles by -q terms plus case-insensitive --tag", func() {
+			tagsOut := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "tags")
 			if tagsOut.code != 0 || tagsOut.stderr != "" || !strings.Contains(tagsOut.stdout, "fmind articles --tag LLM") {
-				c.Fatalf("tags got %+v", tagsOut)
+				c.Fatalf("articles tags got %+v", tagsOut)
 			}
-			found := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "older", "llm", "--tag", "llm")
+			found := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "-q", "older llm", "--tag", "llm")
 			if found.code != 0 || found.stderr != "" || !strings.Contains(found.stdout, "Older") || strings.Contains(found.stdout, "Newer") {
 				c.Fatalf("articles filter got %+v", found)
 			}
@@ -158,10 +158,14 @@ func TestClaimContentRead(t *testing.T) {
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
 
-		c.Step("Read a unique partial slug in both rendered terminal and --raw Markdown modes", func() {
+		c.Step("Read a unique partial slug via read and articles read in rendered and --raw Markdown modes", func() {
 			rendered := runCLI(c, site.profileURL(), nil, "--no-color", "read", "new")
 			if rendered.code != 0 || rendered.stderr != "" || !strings.Contains(rendered.stdout, "The body of the article.") {
 				c.Fatalf("rendered read got %+v", rendered)
+			}
+			namespaced := runCLI(c, site.profileURL(), nil, "--no-color", "articles", "read", "new")
+			if namespaced.code != 0 || namespaced.stderr != "" || namespaced.stdout != rendered.stdout {
+				c.Fatalf("articles read got %+v", namespaced)
 			}
 			raw := runCLI(c, site.profileURL(), nil, "read", "new", "--raw")
 			if raw.code != 0 || raw.stderr != "" || !strings.HasPrefix(raw.stdout, "# Newer") || !strings.Contains(raw.stdout, "The body of the article.") {
@@ -170,10 +174,10 @@ func TestClaimContentRead(t *testing.T) {
 		})
 
 		var missCode int
-		c.Step("Refuse a missing dash-prefixed slug with a shell-safe fmind articles -- hint", func() {
+		c.Step("Refuse a missing dash-prefixed slug with a flag-safe fmind articles -q hint", func() {
 			miss := runCLI(c, site.profileURL(), nil, "read", "--", "--draft")
 			missCode = miss.code
-			if miss.code != 1 || miss.stdout != "" || !strings.HasPrefix(miss.stderr, "fmind: ") || !strings.Contains(miss.stderr, "fmind articles -- --draft") || len(strings.Split(strings.TrimSuffix(miss.stderr, "\n"), "\n")) != 1 {
+			if miss.code != 1 || miss.stdout != "" || !strings.HasPrefix(miss.stderr, "fmind: ") || !strings.Contains(miss.stderr, "fmind articles -q=--draft") || len(strings.Split(strings.TrimSuffix(miss.stderr, "\n"), "\n")) != 1 {
 				c.Fatalf("miss got %+v", miss)
 			}
 		})
@@ -206,21 +210,32 @@ func TestClaimContentNews(t *testing.T) {
 	t.Parallel()
 	modContent.Test(t, claims.Spec{
 		ID:          "CONTENT-NEWS",
-		Title:       "Daily news shows the latest edition, filters dynamically, and opens Markdown editions",
-		Description: "fmind news returns only the newest edition when unfiltered, filters by query, category, and medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
+		Title:       "Daily news shows the latest edition, lists taxonomies, filters dynamically, and opens Markdown editions",
+		Description: "fmind news returns only the newest edition when unfiltered, lists published categories and mediums, filters by -q/--query, --category, and --medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
 		Tags:        []string{"cli", "content"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
 
-		c.Step("Show only the latest edition when called without query terms", func() {
+		c.Step("Show only the latest edition when called without filters", func() {
 			latest := runCLI(c, site.profileURL(), nil, "--no-color", "news")
 			if latest.code != 0 || latest.stderr != "" || !strings.Contains(latest.stdout, "August 16, 2024") || strings.Contains(latest.stdout, "Summit") || strings.Contains(latest.stdout, "July 1, 2024") {
 				c.Fatalf("latest news got %+v", latest)
 			}
 		})
 
-		c.Step("Search older editions with multiple terms and keep only matching links", func() {
-			filtered := runCLI(c, site.profileURL(), nil, "--no-color", "news", "supply", "chain")
+		c.Step("List published news categories and mediums with filter hints", func() {
+			cats := runCLI(c, site.profileURL(), nil, "--no-color", "news", "categories")
+			if cats.code != 0 || cats.stderr != "" || !strings.Contains(cats.stdout, "fmind news --category agents") {
+				c.Fatalf("news categories got %+v", cats)
+			}
+			meds := runCLI(c, site.profileURL(), nil, "--no-color", "news", "mediums")
+			if meds.code != 0 || meds.stderr != "" || !strings.Contains(meds.stdout, "fmind news --medium article") {
+				c.Fatalf("news mediums got %+v", meds)
+			}
+		})
+
+		c.Step("Search older editions with -q terms and keep only matching links", func() {
+			filtered := runCLI(c, site.profileURL(), nil, "--no-color", "news", "-q", "supply chain")
 			if filtered.code != 0 || filtered.stderr != "" || !strings.Contains(filtered.stdout, "July 1, 2024") || !strings.Contains(filtered.stdout, "Security") || strings.Contains(filtered.stdout, "Agents") {
 				c.Fatalf("filtered news got %+v", filtered)
 			}
@@ -258,7 +273,7 @@ func TestClaimContentNews(t *testing.T) {
 
 		var emptyCode int
 		c.Step("Exit cleanly with an empty-match notice when no news edition matches", func() {
-			empty := runCLI(c, site.profileURL(), nil, "--no-color", "news", "nonexistent-topic")
+			empty := runCLI(c, site.profileURL(), nil, "--no-color", "news", "-q", "nonexistent-topic")
 			emptyCode = empty.code
 			if empty.code != 0 || empty.stderr != "" || empty.stdout != "no news edition matches\n" {
 				c.Fatalf("empty news got %+v", empty)

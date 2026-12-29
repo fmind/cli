@@ -5,8 +5,37 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
 )
+
+func matchSlugCandidates[T any](items []T, wanted string, slugOf func(T) string) []string {
+	if wanted == "" {
+		return nil
+	}
+	for _, item := range items {
+		if slugOf(item) == wanted {
+			return []string{wanted}
+		}
+	}
+	var out []string
+	for _, item := range items {
+		if s := slugOf(item); strings.Contains(s, wanted) {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func findBySlug[T any](items []T, slug string, slugOf func(T) string) (T, bool) {
+	for _, item := range items {
+		if slugOf(item) == slug {
+			return item, true
+		}
+	}
+	var zero T
+	return zero, false
+}
 
 // LatestArticles returns the most recently published articles, newest first,
 // breaking date ties deterministically by ascending slug.
@@ -89,30 +118,10 @@ func TagCounts(articles []api.Article) map[string]int {
 
 // ArticleCandidates returns exact slug match when present, otherwise all slugs containing wanted sorted ascending.
 func ArticleCandidates(articles []api.Article, wanted string) []string {
-	if wanted == "" {
-		return nil
-	}
-	for _, a := range articles {
-		if a.Slug == wanted {
-			return []string{wanted}
-		}
-	}
-	var out []string
-	for _, a := range articles {
-		if strings.Contains(a.Slug, wanted) {
-			out = append(out, a.Slug)
-		}
-	}
-	slices.Sort(out)
-	return out
+	return matchSlugCandidates(articles, wanted, func(a api.Article) string { return a.Slug })
 }
 
 // ArticleBySlug returns the article index entry matching slug, if present.
 func ArticleBySlug(articles []api.Article, slug string) (api.Article, bool) {
-	for _, a := range articles {
-		if a.Slug == slug {
-			return a, true
-		}
-	}
-	return api.Article{}, false
+	return findBySlug(articles, slug, func(a api.Article) string { return a.Slug })
 }

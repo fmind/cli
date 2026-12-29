@@ -54,7 +54,7 @@ func fmindBinary(c *claims.C) string {
 		}
 		args := []string{"build"}
 		if strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != "" {
-			args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...")
+			args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/fmind,./internal/...")
 		}
 		args = append(args, "-o", bin, "./cmd/fmind")
 		cmd := exec.CommandContext(context.Background(), "go", args...)

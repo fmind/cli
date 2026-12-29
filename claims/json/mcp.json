@@ -164,7 +164,7 @@
         "path": "claim_mcp_test.go"
       },
       "status": "implemented",
-      "summary": "Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one fmind: stderr line without tracebacks or userinfo.",
+      "summary": "Invalid and credentialed origin URLs fail offline with exit code 2, and unreachable MCP servers exit with code 1, always emitting empty stdout and one fmind: stderr line without tracebacks or userinfo.",
       "tags": [
         "mcp",
         "security"

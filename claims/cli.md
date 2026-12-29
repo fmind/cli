@@ -86,7 +86,7 @@ Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Ta
 
 ## CLI-VERSION: Version output works offline without contacting the origin
 
-Passing --version prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.
+Passing --version or -V prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.
 
 Records:
 

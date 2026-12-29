@@ -149,7 +149,7 @@
         "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Non-HTTP schemes and FMIND_PROFILE_URL values containing userinfo fail closed with exit code 1, empty stdout, and a single sanitized fmind: stderr line.",
+      "summary": "Non-HTTP schemes and --profile-url / FMIND_PROFILE_URL values containing userinfo fail closed with exit code 2, empty stdout, and a single sanitized fmind: stderr line.",
       "tags": [
         "cli",
         "security"

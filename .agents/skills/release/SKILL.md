@@ -16,6 +16,7 @@ The `cd.yml` workflow gates every version tag on `ci.yml`, publishes static bina
 - Run the full offline gate, live smoke check, vulnerability scan, and GoReleaser snapshot build before committing.
 
 ```bash
+mise run format
 mise run all
 mise run vuln
 mise run smoke
@@ -37,9 +38,9 @@ git push origin "refs/tags/vX.Y.Z"
 ### 3. Verify publication
 
 - Confirm GitHub Release assets and `checksums.txt` are published.
-- Confirm `Casks/fmind.rb` is updated in `fmind/homebrew-tap` (requires `HOMEBREW_TAP_TOKEN`) and `bucket/fmind.json` is updated by `fmind/scoop-bucket`'s `update.yml` workflow (dispatched using `SCOOP_BUCKET_TOKEN` with `Actions: Read and write` only) in the `release` GitHub environment.
+- Confirm `Casks/fmind.rb` is updated by `fmind/homebrew-tap`'s `update.yml` workflow (dispatched with `HOMEBREW_TAP_TOKEN` using `Actions: Read and write` only) and `bucket/fmind.json` is updated by `fmind/scoop-bucket`'s `update.yml` workflow (dispatched with `SCOOP_BUCKET_TOKEN` using `Actions: Read and write` only) in the `release` GitHub environment.
 - Confirm `fmind` is listed accurately in both `fmind/homebrew-tap` and `fmind/scoop-bucket` `README.md` tables when onboarding or changing its description.
-- Verify provenance on a downloaded release archive with `gh attestation verify <archive> --repo fmind/cli --deny-self-hosted-runners --signer-workflow fmind/cli/.github/workflows/cd.yml --source-ref refs/tags/vX.Y.Z` (not `checksums.txt`, since `actions/attest` with `subject-checksums` attests each listed archive) and test installation via `go install github.com/fmind/cli/v8/cmd/fmind@vX.Y.Z`.
+- Verify release immutability, checksums, and provenance in a temp directory (`gh release verify vX.Y.Z -R fmind/cli`, `gh release verify-asset vX.Y.Z checksums.txt -R fmind/cli`, `shasum -a 256 -c checksums.txt`, and `gh attestation verify <archive> --repo fmind/cli --deny-self-hosted-runners --signer-workflow fmind/cli/.github/workflows/cd.yml --source-ref refs/tags/vX.Y.Z --source-digest <release_sha>`), then test installation via `go install github.com/fmind/cli/v9/cmd/fmind@vX.Y.Z`.
 
 ## Gotchas
 

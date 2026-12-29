@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/content"
+	"github.com/fmind/cli/v9/internal/errs"
 )
 
 func trimNewlines(s string) string {
@@ -105,7 +107,7 @@ func About(doc *api.Profile, opts Options) (string, error) {
 		}
 		block := entry(rendered)
 		if len(block) > remaining {
-			return "", &api.Error{Code: "runtime_error", Msg: fmt.Sprintf("the rendered output exceeded %d bytes", limit)}
+			return "", errs.Runtime(fmt.Sprintf("the rendered output exceeded %d bytes", limit))
 		}
 		remaining -= len(block)
 		blocks = append(blocks, block)
@@ -308,6 +310,20 @@ func News(editions []api.NewsEdition, footer, footerURL string, opts Options) st
 		return out + footerLine(footer, footerURL, opts.Color)
 	}
 	return trimNewlines(out)
+}
+
+// NewsTaxonomy renders published news categories or mediums with link counts and filter hints.
+func NewsTaxonomy(flag, empty string, items []content.TaxonomyCount, opts Options) string {
+	blocks := make([]string, 0, len(items))
+	for _, item := range items {
+		suffix := "s"
+		if item.LinkCount == 1 {
+			suffix = ""
+		}
+		hint := fmt.Sprintf("%d link%s · fmind news %s %s", item.LinkCount, suffix, flag, bold(ShellArg(item.Name, false), opts.Color))
+		blocks = append(blocks, entry(accent(item.Name, opts.Color), hint))
+	}
+	return listing(blocks, empty)
 }
 
 // ArticleBody renders a published article's Markdown source.

@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 func syntheticProfileMap() map[string]any {
@@ -95,6 +97,8 @@ func TestValidateHTTPURL(t *testing.T) {
 		"https://example.test/\x1b]8;;",
 		"https://example.test/\u202e",
 		"https://example.test/\r",
+		"https://example.test/\x9b2J",
+		"https://example.test/\xff",
 		"http://127.0.0.1:0/api/profile",
 		"https://example.test:0/api/profile",
 		"http://[fe80::1%25eth0]/api/profile",
@@ -245,6 +249,20 @@ func TestParseProfileValidationAndSafety(t *testing.T) {
 		t.Fatalf("1e100 rejected: %v", err)
 	}
 
+	// Null elements inside string slices must fail closed instead of coercing to empty strings.
+	bioNullDoc := syntheticProfileMap()
+	bioNullDoc["biography"] = []any{"First paragraph.", nil}
+	if _, err := api.ParseProfile(mustMarshal(t, bioNullDoc)); err == nil || !strings.Contains(err.Error(), "profile.biography[1]") {
+		t.Fatalf("null in biography got %v, want profile.biography[1] error", err)
+	}
+	tagNullDoc := syntheticProfileMap()
+	artsList, _ := tagNullDoc["articles"].([]any)
+	a0, _ := artsList[0].(map[string]any)
+	a0["tags"] = []any{"Agent", nil}
+	if _, err := api.ParseProfile(mustMarshal(t, tagNullDoc)); err == nil || !strings.Contains(err.Error(), "profile.articles[0].tags[1]") {
+		t.Fatalf("null in article tags got %v, want profile.articles[0].tags[1] error", err)
+	}
+
 	// Control characters rejected in validated string fields.
 	ctrlDoc := syntheticProfileMap()
 	ctrlMeta, _ := ctrlDoc["metadata"].(map[string]any)
@@ -253,15 +271,17 @@ func TestParseProfileValidationAndSafety(t *testing.T) {
 		t.Fatalf("control char got %v", err)
 	}
 
-	// Extra fields pass through in Raw.
+	// Extra fields pass through in Raw and struct Extra.
 	extraDoc := syntheticProfileMap()
 	extraDoc["future_top"] = "kept"
+	extraMeta, _ := extraDoc["metadata"].(map[string]any)
+	extraMeta["future_nested"] = "nested-kept"
 	parsed, err := api.ParseProfile(mustMarshal(t, extraDoc))
 	if err != nil {
 		t.Fatalf("ParseProfile extra field: %v", err)
 	}
-	if parsed.Raw["future_top"] != "kept" {
-		t.Fatalf("Raw[future_top] = %v, want %q", parsed.Raw["future_top"], "kept")
+	if string(parsed.Raw["future_top"]) != `"kept"` || string(parsed.Metadata.Extra["future_nested"]) != `"nested-kept"` {
+		t.Fatalf("extra passthrough mismatch: top=%q nested=%q", parsed.Raw["future_top"], parsed.Metadata.Extra["future_nested"])
 	}
 }
 
@@ -289,16 +309,16 @@ func TestUnicodeLineSeparatorControls(t *testing.T) {
 	t.Parallel()
 	for _, r := range []rune{'\u2028', '\u2029'} {
 		s := "line" + string(r) + "break"
-		if !api.IsControlRune(r) {
+		if !textguard.IsControlRune(r) {
 			t.Errorf("IsControlRune(%U) = false, want true", r)
 		}
-		if !api.HasControlChars(s) {
+		if !textguard.HasControlChars(s) {
 			t.Errorf("HasControlChars(%q) = false, want true", s)
 		}
-		if escaped := api.EscapeControlChars(s); strings.ContainsRune(escaped, r) {
+		if escaped := textguard.EscapeControlChars(s); strings.ContainsRune(escaped, r) {
 			t.Errorf("EscapeControlChars(%q) kept raw %U: %q", s, r, escaped)
 		}
-		if escapedJSON := string(api.EscapeJSONControls([]byte(`"` + s + `"`))); strings.ContainsRune(escapedJSON, r) {
+		if escapedJSON := string(textguard.EscapeJSONControls([]byte(`"` + s + `"`))); strings.ContainsRune(escapedJSON, r) {
 			t.Errorf("EscapeJSONControls(%q) kept raw %U: %q", s, r, escapedJSON)
 		}
 		if _, err := api.ParseMarkdown([]byte("# Title\n\n" + s + "\n")); err == nil {
@@ -424,8 +444,8 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 	cancelledCtx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	_, err = client.Download(cancelledCtx, srv.URL+"/ok", "application/json")
-	apiErr, ok := errors.AsType[*api.Error](err)
-	if !ok || apiErr.Code != "timeout" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
+	apiErr, ok := errors.AsType[*errs.Error](err)
+	if !ok || apiErr.Code != errs.CodeTimeout || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("expired deadline got %v", err)
 	}
 
@@ -467,7 +487,7 @@ func TestParseNewsLoadersAndRawSlice(t *testing.T) {
 	}
 
 	archive, err := api.ParseNews(mustMarshal(t, newsDoc))
-	if err != nil || len(archive.Editions) != 1 || archive.Raw["future_key"] != "kept" {
+	if err != nil || len(archive.Editions) != 1 || archive.URL != "https://example.test/news/" {
 		t.Fatalf("ParseNews got (%+v, %v)", archive, err)
 	}
 	if _, err := api.ParseNews([]byte(`{"url":123,"editions":[]}`)); err == nil || !strings.Contains(err.Error(), "invalid news archive") {
@@ -484,23 +504,13 @@ func TestParseNewsLoadersAndRawSlice(t *testing.T) {
 		a0, _ := arts[0].(map[string]any)
 		a0["reading_minutes"] = "NUM"
 		raw := bytes.ReplaceAll(mustMarshal(t, doc), []byte(`"NUM"`), []byte(badNum))
-		if _, err := api.ParseProfile(raw); err == nil || !strings.Contains(err.Error(), "reading_minutes") {
+		if _, err := api.ParseProfile(raw); err == nil || !strings.Contains(err.Error(), "profile.articles[0]") {
 			t.Errorf("ParseProfile reading_minutes=%s got %v", badNum, err)
 		}
 	}
 
-	parsed, err := api.ParseProfile(mustMarshal(t, syntheticProfileMap()))
-	if err != nil {
+	if _, err := api.ParseProfile(mustMarshal(t, syntheticProfileMap())); err != nil {
 		t.Fatal(err)
-	}
-	if got := parsed.RawSlice("missing", -1); len(got) != 0 {
-		t.Fatalf("RawSlice(missing) = %v, want empty", got)
-	}
-	if got := parsed.RawSlice("articles", 1); len(got) != 1 {
-		t.Fatalf("RawSlice(articles, 1) = %v", got)
-	}
-	if got := parsed.RawSlice("articles", 0); len(got) != 0 {
-		t.Fatalf("RawSlice(articles, 0) = %v", got)
 	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -630,6 +640,29 @@ func TestParseProfileSectionsAndNewsMarkdown(t *testing.T) {
 	if _, err := api.ParseNews(mustMarshal(t, badCats)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
 		t.Fatalf("ParseNews control in categories got %v", err)
 	}
+	nullCats := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug":  "2026-12-23",
+				"date":  "2026-12-23",
+				"title": "December 23, 2026",
+				"url":   "https://example.test/news/2026-12-23/",
+				"items": []any{
+					map[string]any{
+						"title":       "A",
+						"url":         "https://a.example",
+						"domain":      "a.example",
+						"description": "d",
+						"categories":  []any{"ok", nil},
+					},
+				},
+			},
+		},
+	}
+	if _, err := api.ParseNews(mustMarshal(t, nullCats)); err == nil || !strings.Contains(err.Error(), "categories[1]") {
+		t.Fatalf("ParseNews null in categories got %v, want categories[1] error", err)
+	}
 
 	// NewsMarkdownURL enforces same-origin safety and validates fallback slugs.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -715,11 +748,11 @@ func TestProxyEdgeCasesAndControlEscaping(t *testing.T) {
 		t.Fatalf("NO_PROXY=* got (%v, %v)", p, err)
 	}
 
-	esc := api.EscapeControlChars("a\r\nb\rc\xff\x1b\u202e")
+	esc := textguard.EscapeControlChars("a\r\nb\rc\xff\x1b\u202e")
 	if !strings.Contains(esc, "a\r\nb") || !strings.Contains(esc, `\r`) || !strings.Contains(esc, `\xff`) || !strings.Contains(esc, `\x1b`) || !strings.Contains(esc, `\u202e`) {
 		t.Fatalf("EscapeControlChars = %q", esc)
 	}
-	jsonEsc := string(api.EscapeJSONControls([]byte("a\r\nb\rc\x7f")))
+	jsonEsc := string(textguard.EscapeJSONControls([]byte("a\r\nb\rc\x7f")))
 	if !strings.Contains(jsonEsc, "a\r\nb") || !strings.Contains(jsonEsc, `\u000d`) || !strings.Contains(jsonEsc, `\u007f`) {
 		t.Fatalf("EscapeJSONControls = %q", jsonEsc)
 	}
@@ -860,8 +893,8 @@ func TestInvalidSchemeProxyAndDNSTimeout(t *testing.T) {
 	client := api.NewClient("https://example.invalid/api/profile", api.Timeout, "7.0.0")
 	t.Cleanup(client.Close)
 	_, err = client.Download(expiredCtx, "https://example.invalid/api/profile", "application/json")
-	apiErr, ok := errors.AsType[*api.Error](err)
-	if !ok || apiErr.Code != "timeout" || !errors.Is(err, context.DeadlineExceeded) {
+	apiErr, ok := errors.AsType[*errs.Error](err)
+	if !ok || apiErr.Code != errs.CodeTimeout || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("DNS expired deadline got %v, want typed timeout", err)
 	}
 }

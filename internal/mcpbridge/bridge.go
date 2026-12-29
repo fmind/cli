@@ -14,10 +14,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
 )
 
-const errRemoteRead = "could not read the remote MCP server; check your connection and FMIND_PROFILE_URL"
+const errRemoteRead = "could not read the remote MCP server; check your connection and --profile-url / FMIND_PROFILE_URL"
 
 type boundedRoundTripper struct {
 	base     http.RoundTripper
@@ -145,7 +146,7 @@ func NewHTTPClient(timeout time.Duration, version string, allowLoopback bool) *h
 				return err
 			}
 			if req.Method != http.MethodPost {
-				return &api.Error{Code: "runtime_error", Msg: "the remote MCP server redirected to an unsafe URL"}
+				return errs.Runtime("the remote MCP server redirected to an unsafe URL")
 			}
 			return nil
 		},
@@ -385,7 +386,6 @@ func Serve(ctx context.Context, profileURL, version string, timeout time.Duratio
 	}
 
 	connectCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	httpClient := NewHTTPClient(timeout, version, api.IsLoopbackHost(u.Hostname()))
 	defer httpClient.CloseIdleConnections()
@@ -398,22 +398,26 @@ func Serve(ctx context.Context, profileURL, version string, timeout time.Duratio
 		MaxRetries:           -1,
 	}, nil)
 	if err != nil {
-		timedOut := false
-		if rt, ok := httpClient.Transport.(interface{ timedOutError() bool }); ok {
-			timedOut = rt.timedOutError()
+		timedOut := api.IsTimeout(connectCtx, err)
+		cancel()
+		if !timedOut {
+			if rt, ok := httpClient.Transport.(interface{ timedOutError() bool }); ok {
+				timedOut = rt.timedOutError()
+			}
 		}
-		if api.IsTimeout(connectCtx, err) || timedOut {
-			return &api.Error{Code: "timeout", Msg: "connecting to the remote MCP server timed out; check your connection and FMIND_PROFILE_URL", Err: context.DeadlineExceeded}
+		if timedOut {
+			return errs.Timeout("connecting to the remote MCP server timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
 		}
-		return &api.Error{Code: "runtime_error", Msg: "could not connect to the remote MCP server; check your connection and FMIND_PROFILE_URL"}
+		return errs.Runtime("could not connect to the remote MCP server; check your connection and --profile-url / FMIND_PROFILE_URL")
 	}
+	cancel()
 	defer func() { _ = remote.Close() }()
 
 	if err := NewBridgeServer(remote, version, timeout).Run(ctx, transport); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &api.Error{Code: "runtime_error", Msg: "the MCP bridge stopped unexpectedly after connecting"}
+		return errs.Runtime("the MCP bridge stopped unexpectedly after connecting")
 	}
 	return nil
 }

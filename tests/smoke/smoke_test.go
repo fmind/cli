@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
 )
 
 func buildSmokeBinary(t *testing.T) string {
@@ -78,21 +78,38 @@ func TestLiveSmoke(t *testing.T) {
 	}
 	newsSlug := latestNews.Editions[0].Slug
 
-	sections := []string{
-		"whoami", "profile", "about", "skills", "experiences", "certifications",
-		"community", "papers", "projects", "sites", "articles", "tags", "news", "hire",
+	sections := [][]string{
+		{"whoami"},
+		{"profile"},
+		{"about"},
+		{"skills"},
+		{"experiences"},
+		{"certifications"},
+		{"community"},
+		{"papers"},
+		{"projects"},
+		{"sites"},
+		{"articles"},
+		{"articles", "list"},
+		{"articles", "tags"},
+		{"news"},
+		{"news", "list"},
+		{"news", "categories"},
+		{"news", "mediums"},
+		{"hire"},
 	}
-	variants := make([][]string, 0, 2+2*len(sections)+10)
+	variants := make([][]string, 0, 2+2*len(sections)+12)
 	variants = append(variants, []string{}, []string{"--json"})
 	for _, s := range sections {
-		variants = append(variants, []string{s}, []string{s, "--json"})
+		variants = append(variants, s, append(append([]string{}, s...), "--json"))
 	}
 	variants = append(variants,
-		[]string{"articles", slug},
-		[]string{"articles", slug, "--json"},
+		[]string{"articles", "-q", slug},
+		[]string{"articles", "-q", slug, "--json"},
 		[]string{"read", slug},
 		[]string{"read", slug, "--raw"},
 		[]string{"read", slug, "--json"},
+		[]string{"articles", "read", slug},
 		[]string{"news", "--category", "agents"},
 		[]string{"news", "--medium", "article"},
 		[]string{"news", "read", newsSlug},

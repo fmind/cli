@@ -80,11 +80,15 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Show only the latest edition when called without query terms"
+              "title": "Show only the latest edition when called without filters"
             },
             {
               "status": "passed",
-              "title": "Search older editions with multiple terms and keep only matching links"
+              "title": "List published news categories and mediums with filter hints"
+            },
+            {
+              "status": "passed",
+              "title": "Search older editions with -q terms and keep only matching links"
             },
             {
               "status": "passed",
@@ -110,12 +114,12 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "fmind news returns only the newest edition when unfiltered, filters by query, category, and medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
+      "summary": "fmind news returns only the newest edition when unfiltered, lists published categories and mediums, filters by -q/--query, --category, and --medium (rejecting unknown taxonomy values), reads edition Markdown via news read, and exits cleanly when nothing matches.",
       "tags": [
         "cli",
         "content"
       ],
-      "title": "Daily news shows the latest edition, filters dynamically, and opens Markdown editions"
+      "title": "Daily news shows the latest edition, lists taxonomies, filters dynamically, and opens Markdown editions"
     },
     {
       "cases": [
@@ -136,11 +140,11 @@
           "steps": [
             {
               "status": "passed",
-              "title": "Read a unique partial slug in both rendered terminal and --raw Markdown modes"
+              "title": "Read a unique partial slug via read and articles read in rendered and --raw Markdown modes"
             },
             {
               "status": "passed",
-              "title": "Refuse a missing dash-prefixed slug with a shell-safe fmind articles -- hint"
+              "title": "Refuse a missing dash-prefixed slug with a flag-safe fmind articles -q hint"
             },
             {
               "status": "passed",
@@ -180,7 +184,7 @@
           "steps": [
             {
               "status": "passed",
-              "title": "List published tags and filter articles by multiple terms plus case-insensitive --tag"
+              "title": "List published tags and filter articles by -q terms plus case-insensitive --tag"
             },
             {
               "status": "passed",
@@ -198,7 +202,7 @@
         "path": "claim_content_test.go"
       },
       "status": "implemented",
-      "summary": "fmind tags prints articles --tag hints, fmind articles requires all query terms and matches --tag case-insensitively, and an unknown --tag fails closed listing published tags.",
+      "summary": "fmind articles tags prints articles --tag hints, fmind articles filters by -q/--query terms and case-insensitive --tag, and an unknown --tag fails closed listing published tags.",
       "tags": [
         "cli",
         "content"

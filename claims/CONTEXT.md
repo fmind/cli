@@ -15,10 +15,10 @@ Agreed defaults, non-goals, and operational budgets for `fmind` that sit alongsi
 | List default limits    | `articles=6` (`10` when filtering), `news=1` (`10` when filtering)         | Claim (`CONTENT-LIMITS`)                                                      |
 | `--limit` bounds       | `1` to `200`                                                       | Claims (`CONTENT-LIMITS`, `SAFE-USAGE`)                                       |
 | Ambiguous slug preview | `10` candidates before `(+N more)`                                 | Claim (`CONTENT-READ`)                                                        |
-| JSON output contract   | Top-level objects, `total`/`truncated`, stderr JSON error envelope | Claims (`CLI-JSON`, `CONTENT-LIMITS`, `SAFE-BOUNDS`), `internal/cli/cli_test.go` |
+| JSON output contract   | Top-level objects, `total`/`truncated` on list commands, stderr JSON error envelope | Claims (`CLI-JSON`, `CONTENT-LIMITS`, `SAFE-BOUNDS`), `internal/cli/cli_test.go` |
 | Color and TTY control  | `--color=auto\|always\|never`, `--no-color`, `NO_COLOR`, `CLICOLOR=0` | Claim (`CLI-COLOR`), unit (`internal/render/render_test.go`)                  |
-| Exit codes             | `0` ok, `1` error, `2` usage, `130` interrupt, `143` term          | Claims (`CLI-*`, `SAFE-*`), `cmd/fmind/main_test.go`, `internal/cli/cli_test.go` |
-| Merged coverage floors | `>= 80%` total, `>= 70%` per production package (`GOCOVERDIR`)     | `internal/covcheck` (`mise run coverage`)                                     |
+| Exit codes             | `0` ok, `1` runtime failure, `2` usage / invalid origin URL, `130` interrupt, `143` term | Claims (`CLI-*`, `SAFE-*`), `cmd/fmind/main_test.go`, `internal/cli/cli_test.go` |
+| Merged coverage floors | `>= 80%` total, `>= 70%` per production package (`GOCOVERDIR`)                           | `cmd/tasks` (`mise run coverage`)                                                |
 | Go runtime floor       | `>= 1.27` (static `CGO_ENABLED=0` binary)                          | Module metadata (`go.mod`, `.goreleaser.yaml`)                                |
 
 ## Scope & Non-Goals

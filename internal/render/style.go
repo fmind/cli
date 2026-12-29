@@ -11,7 +11,9 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/fmind/cli/v8/internal/api"
+	"github.com/fmind/cli/v9/internal/api"
+	"github.com/fmind/cli/v9/internal/errs"
+	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 const (
@@ -157,8 +159,8 @@ func Finalize(rendered string) (string, error) {
 	if strings.IndexByte(rendered, '\x1b') >= 0 {
 		stripped = safeANSIRe.ReplaceAllString(rendered, "")
 	}
-	if api.HasControlChars(stripped) {
-		return "", &api.Error{Msg: "the website returned terminal control characters"}
+	if textguard.HasControlChars(stripped) {
+		return "", errs.Runtime("the website returned terminal control characters")
 	}
 	lines := strings.Split(rendered, "\n")
 	for i, line := range lines {

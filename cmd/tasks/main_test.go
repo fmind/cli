@@ -28,7 +28,6 @@ func TestCollectCovDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Directory without files must be skipped.
 	if err := os.MkdirAll(filepath.Join(root, "empty-dir"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -47,9 +46,9 @@ func TestCollectCovDirs(t *testing.T) {
 func TestParseCovdataOutputs(t *testing.T) {
 	t.Parallel()
 
-	pctRaw := "github.com/fmind/cli/v8/cmd/fmind\tcoverage: 72.7% of statements\n\ngithub.com/fmind/cli/v8/internal/api\tcoverage: 91.5% of statements\n"
+	pctRaw := "github.com/fmind/cli/v9/cmd/fmind\tcoverage: 90.0% of statements\n\ngithub.com/fmind/cli/v9/internal/api\tcoverage: 91.5% of statements\n"
 	pkgs, err := parseCovdataPercent(pctRaw)
-	if err != nil || len(pkgs) != 2 || pkgs[0].percent != 72.7 || pkgs[1].percent != 91.5 {
+	if err != nil || len(pkgs) != 2 || pkgs[0].percent != 90.0 || pkgs[1].percent != 91.5 {
 		t.Fatalf("parseCovdataPercent() = (%+v, %v)", pkgs, err)
 	}
 	for _, bad := range []string{"", "   \n", "not a valid line\n"} {
@@ -70,25 +69,68 @@ func TestParseCovdataOutputs(t *testing.T) {
 	}
 }
 
+func TestParseModuleAndPackages(t *testing.T) {
+	t.Parallel()
+
+	raw := "github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/cmd/fmind" + "\n" +
+		"github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/internal/api"
+	mod, pkgs, err := parseModuleAndPackages(raw)
+	want := []string{"github.com/fmind/cli/v9/cmd/fmind", "github.com/fmind/cli/v9/internal/api"}
+	if err != nil || mod != "github.com/fmind/cli/v9" || !slices.Equal(pkgs, want) {
+		t.Fatalf("parseModuleAndPackages() = (%q, %v, %v), want (%q, %v, nil)", mod, pkgs, err, "github.com/fmind/cli/v9", want)
+	}
+	if _, _, err := parseModuleAndPackages("   \n"); err == nil {
+		t.Fatal("parseModuleAndPackages(empty) expected error")
+	}
+}
+
+func TestSummarizeTestJSONAndUnknownTask(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"Action":"pass","Package":"github.com/fmind/cli/v9/internal/api","Test":"TestFoo","Elapsed":0.1}` + "\n" +
+		`{"Action":"pass","Package":"github.com/fmind/cli/v9/internal/api","Elapsed":0.5}`
+	var out, errBuf bytes.Buffer
+	summarizeTestJSON("github.com/fmind/cli/v9", []byte(raw), false, &out, &errBuf)
+	if !strings.Contains(out.String(), "internal/api") || !strings.Contains(out.String(), "1 passed across 1 packages") || errBuf.Len() != 0 {
+		t.Fatalf("summarize pass got out=%q err=%q", out.String(), errBuf.String())
+	}
+
+	failRaw := `{"Action":"build-output","ImportPath":"github.com/fmind/cli/v9/internal/api","Output":"./parse.go:1:1: syntax error\n"}` + "\n" +
+		`{"Action":"build-fail","ImportPath":"github.com/fmind/cli/v9/internal/api"}` + "\n" +
+		`{"Action":"output","Package":"github.com/fmind/cli/v9","Test":"TestBad","Output":"boom\n"}` + "\n" +
+		`{"Action":"fail","Package":"github.com/fmind/cli/v9","Elapsed":0.2}`
+	out.Reset()
+	errBuf.Reset()
+	summarizeTestJSON("github.com/fmind/cli/v9", []byte(failRaw), true, &out, &errBuf)
+	if !strings.Contains(errBuf.String(), "FAIL\tinternal/api") || !strings.Contains(errBuf.String(), "FAIL\t.") || !strings.Contains(errBuf.String(), "boom") || !strings.Contains(errBuf.String(), "syntax error") {
+		t.Fatalf("summarize fail got out=%q err=%q", out.String(), errBuf.String())
+	}
+
+	if err := run(t.Context(), []string{"unknown"}, &out, &errBuf); err == nil {
+		t.Fatal("run(unknown) expected error")
+	}
+}
+
 func TestCheckFloors(t *testing.T) {
 	t.Parallel()
 
+	const mod = "github.com/fmind/cli/v9"
 	prod := []string{
-		"github.com/fmind/cli/v8/cmd/fmind",
-		"github.com/fmind/cli/v8/internal/api",
+		mod + "/cmd/fmind",
+		mod + "/internal/api",
 	}
 
 	t.Run("passes when all floors met", func(t *testing.T) {
 		t.Parallel()
 		var out, errBuf bytes.Buffer
 		pkgs := []packageCoverage{
-			{pkg: prod[0], percent: 72.7},
+			{pkg: prod[0], percent: 90.0},
 			{pkg: prod[1], percent: 91.5},
 		}
-		if err := checkFloors(prod, pkgs, 85.0, &out, &errBuf); err != nil {
+		if err := checkFloors(mod, prod, pkgs, 91.0, &out, &errBuf); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !strings.Contains(out.String(), "Coverage: 85.0% total") || !strings.Contains(out.String(), "lowest: cmd/fmind 72.7%") || errBuf.Len() != 0 {
+		if !strings.Contains(out.String(), "Coverage: 91.0% total") || !strings.Contains(out.String(), "lowest: cmd/fmind 90.0%") || errBuf.Len() != 0 {
 			t.Fatalf("out=%q err=%q", out.String(), errBuf.String())
 		}
 	})
@@ -97,7 +139,7 @@ func TestCheckFloors(t *testing.T) {
 		t.Parallel()
 		var out, errBuf bytes.Buffer
 		pkgs := []packageCoverage{{pkg: prod[0], percent: 90.0}}
-		if err := checkFloors(prod, pkgs, 90.0, &out, &errBuf); err == nil {
+		if err := checkFloors(mod, prod, pkgs, 90.0, &out, &errBuf); err == nil {
 			t.Fatal("expected coverage gate failure")
 		}
 		if !strings.Contains(errBuf.String(), "missing for package: internal/api") {
@@ -112,7 +154,7 @@ func TestCheckFloors(t *testing.T) {
 			{pkg: prod[0], percent: 65.0},
 			{pkg: prod[1], percent: 75.0},
 		}
-		if err := checkFloors(prod, pkgs, 70.0, &out, &errBuf); err == nil {
+		if err := checkFloors(mod, prod, pkgs, 70.0, &out, &errBuf); err == nil {
 			t.Fatal("expected coverage gate failure")
 		}
 		for _, want := range []string{"below floor: cmd/fmind is 65.0%", "below floor: total is 70.0%"} {
@@ -125,7 +167,7 @@ func TestCheckFloors(t *testing.T) {
 	t.Run("fails on empty package list", func(t *testing.T) {
 		t.Parallel()
 		var out, errBuf bytes.Buffer
-		if err := checkFloors(prod, nil, 0, &out, &errBuf); err == nil {
+		if err := checkFloors(mod, prod, nil, 0, &out, &errBuf); err == nil {
 			t.Fatal("expected error for empty package list")
 		}
 	})

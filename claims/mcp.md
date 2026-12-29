@@ -46,7 +46,7 @@ Status: [implemented] | Source: [`claim_mcp_test.go`](../claim_mcp_test.go) | Ta
 
 ## MCP-ERROR: MCP startup failures report a clean error without leaking credentials
 
-Invalid URLs, credentialed origins, and unreachable MCP servers exit with code 1, empty stdout, and one fmind: stderr line without tracebacks or userinfo.
+Invalid and credentialed origin URLs fail offline with exit code 2, and unreachable MCP servers exit with code 1, always emitting empty stdout and one fmind: stderr line without tracebacks or userinfo.
 
 | Case             | case               | Status        |
 | ---------------- | ------------------ | ------------- |
