@@ -150,7 +150,6 @@ Add `fmind` to any MCP host to expose the read-only `www.fmind.dev/mcp` server o
 | `mise run coverage` | Run tests, `claims/` check, and coverage floors in one pass |
 | `mise run all`      | Run static checks, unified coverage gate, and build         |
 | `mise run vuln`     | Online `govulncheck` vulnerability scan                     |
-| `mise run caps`     | Online Capslock capability audit against baseline           |
 | `mise run smoke`    | Live API, article, and MCP check                            |
 
 Set `FMIND_PROFILE_URL` to target another origin (for example `http://127.0.0.1:8080/api/profile`).

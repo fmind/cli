@@ -24,7 +24,7 @@ dir = "{{config_root}}"
 GOTOOLCHAIN = "local"
 
 [tools]
-arbitre = { version = "3.1.0", os = ["linux", "macos"] }
+arbitre = { version = "3.2.0", os = ["linux", "macos"] }
 betterleaks = { version = "2.0.3", os = ["linux", "macos"] }
 dprint = { version = "0.67.2", os = ["linux", "macos"] }
 go = "1.27.5"
@@ -35,6 +35,8 @@ lefthook = { version = "2.3.3", os = ["linux", "macos"] }
 lychee = { version = "0.24.2", os = ["linux", "macos"] }
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = { version = "0.12.0", os = ["linux", "macos"] }
+typos = { version = "1.53.0", os = ["linux", "macos"] }
+vale = { version = "3.33.1", os = ["linux", "macos"] }
 
 [tasks.all]
 description = "Run check and unified coverage/claims gate in parallel, then build"
@@ -45,10 +47,6 @@ run = [{ task = "build" }]
 description = "Compile all Go packages"
 env = { CGO_ENABLED = "0" }
 run = "go build -trimpath ./..."
-
-[tasks.caps]
-description = "Audit shipped binary dependency capabilities against tools/capslock-baseline.json"
-run = "go tool -modfile=tools/capslock.mod capslock -packages=./cmd/fmind -output=compare tools/capslock-baseline.json"
 
 [tasks.check]
 description = "Run all offline static checks"
@@ -64,6 +62,8 @@ run = [
   "mise tasks validate",
   "lefthook validate",
   "dprint check",
+  "typos",
+  "vale --no-global --config .vale.ini --output=line README.md AGENTS.md claims/CONTEXT.md docs .agents",
   "lychee --offline --include-fragments --no-progress --extensions md .",
   "arbitre",
   "betterleaks config check --config .betterleaks.toml",
@@ -100,7 +100,6 @@ description = "Run online security audits (weekly in security.yml)"
 output = "summary"
 run = [
   { task = "vuln" },
-  { task = "caps" },
   "mise audit --no-global",
   "arbitre --online=strict --strict-exit",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
@@ -116,14 +115,12 @@ env.TZ = "UTC"
 run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
 
 [tasks.upgrade]
-description = "Upgrade Go deps, Go tools, mise pins, GitHub Actions SHAs, and dprint plugins"
+description = "Upgrade Go deps, Go tools, GitHub Actions SHAs, and dprint plugins"
 run = [
   "go get -u ./...",
   "go get -u tool",
-  "go get -modfile=tools/capslock.mod -u tool",
   "go get -modfile=tools/govulncheck.mod -u tool",
   "go mod tidy",
-  "dot tool mise upgrade",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]

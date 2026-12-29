@@ -1,0 +1,12 @@
+# Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
+
+[files]
+ignore-hidden = false
+extend-exclude = [".git/**"]
+
+[default]
+locale = "en-us"
+
+[default.extend-words]
+TURE = "TURE" # Split sentinel '__FIX''TURE_OK__' in docs/assets/demo.tape
+arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)
