@@ -3,7 +3,7 @@
     {
       "cases": [
         {
-          "name": "auto",
+          "case_id": "auto",
           "params": {
             "mode": "auto"
           },
@@ -55,7 +55,7 @@
           ]
         },
         {
-          "name": "legacy",
+          "case_id": "legacy",
           "params": {
             "mode": "legacy"
           },
@@ -125,7 +125,7 @@
     {
       "cases": [
         {
-          "name": "credentialed-url",
+          "case_id": "credentialed-url",
           "params": {
             "case": "credentialed-url"
           },
@@ -135,7 +135,7 @@
           "steps": []
         },
         {
-          "name": "invalid-url",
+          "case_id": "invalid-url",
           "params": {
             "case": "invalid-url"
           },
@@ -145,7 +145,7 @@
           "steps": []
         },
         {
-          "name": "unreachable",
+          "case_id": "unreachable",
           "params": {
             "case": "unreachable"
           },
@@ -222,7 +222,7 @@
     {
       "cases": [
         {
-          "name": "--json mcp",
+          "case_id": "--json mcp",
           "params": {
             "invocation": "--json mcp"
           },
@@ -232,7 +232,7 @@
           "steps": []
         },
         {
-          "name": "mcp --json",
+          "case_id": "mcp --json",
           "params": {
             "invocation": "mcp --json"
           },
@@ -267,7 +267,7 @@
     "total": 4
   },
   "description": "Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI boundaries.",
-  "schema_version": 1,
+  "schema_version": 2,
   "slug": "mcp",
   "title": "MCP Bridge"
 }

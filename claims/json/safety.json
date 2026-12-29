@@ -51,7 +51,7 @@
     {
       "cases": [
         {
-          "name": "html-article",
+          "case_id": "html-article",
           "params": {
             "case": "html-article"
           },
@@ -61,7 +61,7 @@
           "steps": []
         },
         {
-          "name": "http-500",
+          "case_id": "http-500",
           "params": {
             "case": "http-500"
           },
@@ -71,7 +71,7 @@
           "steps": []
         },
         {
-          "name": "malformed-json",
+          "case_id": "malformed-json",
           "params": {
             "case": "malformed-json"
           },
@@ -81,7 +81,7 @@
           "steps": []
         },
         {
-          "name": "missing-fields",
+          "case_id": "missing-fields",
           "params": {
             "case": "missing-fields"
           },
@@ -91,7 +91,7 @@
           "steps": []
         },
         {
-          "name": "unreachable",
+          "case_id": "unreachable",
           "params": {
             "case": "unreachable"
           },
@@ -120,7 +120,7 @@
     {
       "cases": [
         {
-          "name": "credentialed",
+          "case_id": "credentialed",
           "params": {
             "case": "credentialed"
           },
@@ -130,7 +130,7 @@
           "steps": []
         },
         {
-          "name": "invalid-scheme",
+          "case_id": "invalid-scheme",
           "params": {
             "case": "invalid-scheme"
           },
@@ -259,7 +259,7 @@
     {
       "cases": [
         {
-          "name": "articles --limit 0",
+          "case_id": "articles --limit 0",
           "params": {
             "invocation": "articles --limit 0"
           },
@@ -269,7 +269,7 @@
           "steps": []
         },
         {
-          "name": "articles --limit 201",
+          "case_id": "articles --limit 201",
           "params": {
             "invocation": "articles --limit 201"
           },
@@ -279,7 +279,7 @@
           "steps": []
         },
         {
-          "name": "invalid --color",
+          "case_id": "invalid --color",
           "params": {
             "invocation": "invalid --color"
           },
@@ -289,7 +289,7 @@
           "steps": []
         },
         {
-          "name": "invalid --timeout",
+          "case_id": "invalid --timeout",
           "params": {
             "invocation": "invalid --timeout"
           },
@@ -299,7 +299,7 @@
           "steps": []
         },
         {
-          "name": "read <empty>",
+          "case_id": "read <empty>",
           "params": {
             "invocation": "read <empty>"
           },
@@ -309,7 +309,7 @@
           "steps": []
         },
         {
-          "name": "unknown-command",
+          "case_id": "unknown-command",
           "params": {
             "invocation": "unknown-command"
           },
@@ -344,7 +344,7 @@
     "total": 6
   },
   "description": "Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal guards, and clean exits.",
-  "schema_version": 1,
+  "schema_version": 2,
   "slug": "safety",
   "title": "Safety"
 }

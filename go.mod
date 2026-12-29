@@ -3,7 +3,7 @@ module github.com/fmind/cli/v9
 go 1.27
 
 require (
-	github.com/fmind/go-claims v0.6.0
+	github.com/fmind/go-claims v0.7.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/urfave/cli/v3 v3.17.1
 	github.com/yuin/goldmark v1.8.8

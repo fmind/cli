@@ -228,7 +228,7 @@
     "total": 5
   },
   "description": "Identity card, offline version, live origin fetching, JSON piping, and terminal color control.",
-  "schema_version": 1,
+  "schema_version": 2,
   "slug": "cli",
   "title": "CLI"
 }

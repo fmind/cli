@@ -218,7 +218,7 @@
     "total": 4
   },
   "description": "Default list limits, article search and reading, daily news filtering, and clean refusals.",
-  "schema_version": 1,
+  "schema_version": 2,
   "slug": "content",
   "title": "Content"
 }
