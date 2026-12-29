@@ -72,8 +72,11 @@ func TestParseCovdataOutputs(t *testing.T) {
 func TestParseModuleAndPackages(t *testing.T) {
 	t.Parallel()
 
-	raw := "github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/cmd/fmind" + "\n" +
-		"github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/internal/api"
+	raw := strings.Join([]string{
+		"github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/cmd/fmind",
+		"github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/internal/api",
+		"github.com/fmind/cli/v9\tgithub.com/fmind/cli/v9/internal/covcheck",
+	}, "\n")
 	mod, pkgs, err := parseModuleAndPackages(raw)
 	want := []string{"github.com/fmind/cli/v9/cmd/fmind", "github.com/fmind/cli/v9/internal/api"}
 	if err != nil || mod != "github.com/fmind/cli/v9" || !slices.Equal(pkgs, want) {
@@ -84,7 +87,7 @@ func TestParseModuleAndPackages(t *testing.T) {
 	}
 }
 
-func TestSummarizeTestJSONAndUnknownTask(t *testing.T) {
+func TestSummarizeTestJSON(t *testing.T) {
 	t.Parallel()
 
 	raw := `{"Action":"pass","Package":"github.com/fmind/cli/v9/internal/api","Test":"TestFoo","Elapsed":0.1}` + "\n" +
@@ -104,10 +107,6 @@ func TestSummarizeTestJSONAndUnknownTask(t *testing.T) {
 	summarizeTestJSON("github.com/fmind/cli/v9", []byte(failRaw), true, &out, &errBuf)
 	if !strings.Contains(errBuf.String(), "FAIL\tinternal/api") || !strings.Contains(errBuf.String(), "FAIL\t.") || !strings.Contains(errBuf.String(), "boom") || !strings.Contains(errBuf.String(), "syntax error") {
 		t.Fatalf("summarize fail got out=%q err=%q", out.String(), errBuf.String())
-	}
-
-	if err := run(t.Context(), []string{"unknown"}, &out, &errBuf); err == nil {
-		t.Fatal("run(unknown) expected error")
 	}
 }
 

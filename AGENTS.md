@@ -27,6 +27,6 @@ Stateless with no local cache, and no portfolio facts live in this repository (p
 
 ## Layout
 
-- **Go packages**: thin CLI entrypoint under `cmd/fmind/`, repo task runner under `cmd/tasks/`, cohesive runtime packages under `internal/` (`errs`, `textguard`, `api`, `content`, `render`, `mcpbridge`, `cli`), and build-tagged live smoke tests under `tests/smoke/`.
+- **Go packages**: thin CLI entrypoint under `cmd/fmind/`, cohesive runtime packages under `internal/` (`errs`, `textguard`, `api`, `content`, `render`, `mcpbridge`, `cli`, plus `covcheck` gate), and build-tagged live smoke tests under `tests/smoke/`.
 - **Specs**: `claim_*_test.go` acceptance tests and committed living specs under `claims/`.
 - **Skills and docs**: `.agents/skills/` for repo workflows, `tools/` for isolated tool modules, [README.md](README.md) for usage, and `fmind/.github` for community and security defaults.

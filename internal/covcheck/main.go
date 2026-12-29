@@ -1,5 +1,6 @@
-// Command tasks runs repository verification tasks, including the unified
-// test, claims-drift, and merged unit/black-box GOCOVERDIR coverage gate.
+// Command covcheck runs the offline Go test suite with merged unit and
+// black-box GOCOVERDIR coverage, verifies go-claims drift in one pass, and
+// enforces repository coverage floors.
 package main
 
 import (
@@ -49,16 +50,16 @@ func shortPkg(module, pkg string) string {
 	return strings.TrimPrefix(pkg, strings.TrimSuffix(module, "/")+"/")
 }
 
-func runCmdOutput(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // only invoked with fixed "go" subcommands and discovered package paths
+func runGoOutput(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // invokes the local Go toolchain with fixed binary name and discovered packages
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	if err := cmd.Run(); err != nil {
 		if errBuf.Len() > 0 {
-			return "", fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, strings.TrimSpace(errBuf.String()))
+			return "", fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, strings.TrimSpace(errBuf.String()))
 		}
-		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+		return "", fmt.Errorf("go %s: %w", strings.Join(args, " "), err)
 	}
 	return out.String(), nil
 }
@@ -78,7 +79,7 @@ func parseModuleAndPackages(raw string) (string, []string, error) {
 			module = strings.TrimSpace(modPart)
 		}
 		pkg := strings.TrimSpace(pkgPart)
-		if pkg == "" {
+		if pkg == "" || strings.HasSuffix(pkg, "/internal/covcheck") {
 			continue
 		}
 		pkgs = append(pkgs, pkg)
@@ -90,7 +91,7 @@ func parseModuleAndPackages(raw string) (string, []string, error) {
 }
 
 func listProductionPackages(ctx context.Context) (string, []string, error) {
-	raw, err := runCmdOutput(ctx, "go", "list", "-f", "{{if .Module}}{{.Module.Path}}{{end}}\t{{.ImportPath}}", "./cmd/fmind", "./internal/...")
+	raw, err := runGoOutput(ctx, "list", "-f", "{{if .Module}}{{.Module.Path}}{{end}}\t{{.ImportPath}}", "./cmd/fmind", "./internal/...")
 	if err != nil {
 		return "", nil, err
 	}
@@ -249,7 +250,7 @@ func checkFloors(module string, prodPkgs []string, pkgs []packageCoverage, total
 	return errors.New("coverage gate failed")
 }
 
-func runCoverage(ctx context.Context, stdout, stderr io.Writer) error {
+func run(ctx context.Context, stdout, stderr io.Writer) error {
 	module, prodPkgs, err := listProductionPackages(ctx)
 	if err != nil {
 		return err
@@ -315,11 +316,11 @@ func runCoverage(ctx context.Context, stdout, stderr io.Writer) error {
 
 	pkgArg := "-pkg=" + pkgCSV
 	inArg := "-i=" + strings.Join(allDirs, ",")
-	pctRaw, err := runCmdOutput(ctx, "go", "tool", "covdata", "percent", pkgArg, inArg)
+	pctRaw, err := runGoOutput(ctx, "tool", "covdata", "percent", pkgArg, inArg)
 	if err != nil {
 		return err
 	}
-	funcRaw, err := runCmdOutput(ctx, "go", "tool", "covdata", "func", pkgArg, inArg)
+	funcRaw, err := runGoOutput(ctx, "tool", "covdata", "func", pkgArg, inArg)
 	if err != nil {
 		return err
 	}
@@ -334,19 +335,12 @@ func runCoverage(ctx context.Context, stdout, stderr io.Writer) error {
 	return checkFloors(module, prodPkgs, pkgs, total, stdout, stderr)
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || (len(args) == 1 && args[0] == "coverage") {
-		return runCoverage(ctx, stdout, stderr)
-	}
-	return fmt.Errorf("unknown task %q (expected coverage)", strings.Join(args, " "))
-}
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	err := run(ctx, os.Stdout, os.Stderr)
 	stop()
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "tasks: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "covcheck: %v\n", err)
 		os.Exit(1)
 	}
 }
