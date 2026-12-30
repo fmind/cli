@@ -17,7 +17,6 @@ Stateless with no local cache, and no portfolio facts live in this repository (p
 - **Install**: `mise run install`
 - **Format**: `mise run format`
 - **Test and claims check**: `mise run test`
-- **Unified test, claims, and coverage gate**: `mise run coverage`
 - **Focused test**: `TZ=UTC go test -race -count=1 -run TestName ./...`
 - **Regenerate claims**: `mise run claims`
 - **Full gate**: `mise run all`
@@ -27,6 +26,6 @@ Stateless with no local cache, and no portfolio facts live in this repository (p
 
 ## Layout
 
-- **Go packages**: thin CLI entrypoint under `cmd/fmind/`, cohesive runtime packages under `internal/` (`errs`, `textguard`, `api`, `content`, `render`, `mcpbridge`, `cli`, plus `covcheck` gate), and build-tagged live smoke tests under `tests/smoke/`.
+- **Go packages**: thin CLI entrypoint under `cmd/fmind/`, cohesive runtime packages under `internal/` (`errs`, `textguard`, `api`, `content`, `render`, `mcpbridge`, `cli`), and build-tagged live smoke tests under `tests/smoke/`.
 - **Specs**: `claim_*_test.go` acceptance tests and committed living specs under `claims/`.
 - **Skills and docs**: `.agents/skills/` for repo workflows, `tools/` for isolated tool modules, [README.md](README.md) for usage, and `fmind/.github` for community and security defaults.

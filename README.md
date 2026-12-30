@@ -141,16 +141,15 @@ Add `fmind` to any MCP host to expose the read-only `www.fmind.dev/mcp` server o
 
 ## Development
 
-| Task                | Purpose                                                     |
-| :------------------ | :---------------------------------------------------------- |
-| `mise run install`  | Download Go modules and install Git hooks                   |
-| `mise run format`   | Format Go, JSON, Markdown, TOML, and YAML                   |
-| `mise run claims`   | Regenerate `claims/` living specifications                  |
-| `mise run test`     | Run offline tests and verify `claims/` drift                |
-| `mise run coverage` | Run tests, `claims/` check, and coverage floors in one pass |
-| `mise run all`      | Run static checks, unified coverage gate, and build         |
-| `mise run vuln`     | Online `govulncheck` vulnerability scan                     |
-| `mise run smoke`    | Live API, article, and MCP check                            |
+| Task               | Purpose                                                    |
+| :----------------- | :--------------------------------------------------------- |
+| `mise run install` | Download Go modules and install Git hooks                  |
+| `mise run format`  | Format Go, JSON, Markdown, TOML, and YAML                  |
+| `mise run claims`  | Regenerate `claims/` living specifications                 |
+| `mise run test`    | Run offline tests with coverage and verify `claims/` drift |
+| `mise run all`     | Run static checks, tests with coverage, and build          |
+| `mise run vuln`    | Online `govulncheck` vulnerability scan                    |
+| `mise run smoke`   | Live API, article, and MCP check                           |
 
 Set `FMIND_PROFILE_URL` to target another origin (for example `http://127.0.0.1:8080/api/profile`).
 

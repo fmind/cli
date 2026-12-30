@@ -52,12 +52,7 @@ func fmindBinary(c *claims.C) string {
 		if runtime.GOOS == "windows" {
 			bin += ".exe"
 		}
-		args := []string{"build"}
-		if strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != "" {
-			args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/fmind,./internal/...")
-		}
-		args = append(args, "-o", bin, "./cmd/fmind")
-		cmd := exec.CommandContext(context.Background(), "go", args...)
+		cmd := exec.CommandContext(context.Background(), "go", "build", "-o", bin, "./cmd/fmind")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			errBuildBin = fmt.Errorf("go build ./cmd/fmind: %w\n%s", err, out)
 			return
@@ -91,13 +86,6 @@ func baseCLIEnv(c *claims.C, profileURL string, envOverrides map[string]string) 
 	}
 	if profileURL != "" {
 		env = append(env, "FMIND_PROFILE_URL="+profileURL)
-	}
-	if covDir := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")); covDir != "" {
-		runDir, err := os.MkdirTemp(covDir, "run-*")
-		if err != nil {
-			c.Fatalf("create GOCOVERDIR subdir: %v", err)
-		}
-		env = append(env, "GOCOVERDIR="+runDir)
 	}
 	for k, v := range envOverrides {
 		env = append(env, k+"="+v)

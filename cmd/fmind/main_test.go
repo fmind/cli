@@ -16,39 +16,18 @@ import (
 	"time"
 )
 
-func currentModulePath(t *testing.T) string {
-	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-m").Output()
-	if err != nil {
-		t.Fatalf("go list -m failed: %v", err)
-	}
-	mod := strings.TrimSpace(string(out))
-	if mod == "" {
-		t.Fatal("go list -m returned empty module path")
-	}
-	return mod
-}
-
-func buildTestBinary(t *testing.T, coverPkg string, extraArgs ...string) string {
+func buildTestBinary(t *testing.T, extraArgs ...string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fmind")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	withCover := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")) != ""
-	args := []string{"build"}
-	if withCover {
-		args = append(args, "-cover", "-covermode=atomic", "-coverpkg="+coverPkg)
-	}
-	args = append(args, extraArgs...)
+	args := append([]string{"build"}, extraArgs...)
 	args = append(args, "-o", bin, ".")
 	build := exec.CommandContext(t.Context(), "go", args...)
 	out, err := build.CombinedOutput()
 	if err != nil {
 		t.Fatalf("go build %v failed: %v\n%s", args, err, out)
-	}
-	if withCover && (bytes.Contains(out, []byte("no packages being built depend on matches")) || bytes.Contains(out, []byte("matched no packages"))) {
-		t.Fatalf("go build %v dropped coverage instrumentation:\n%s", args, out)
 	}
 	return bin
 }
@@ -61,19 +40,12 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 		"CLICOLOR_FORCE": true,
 		"CLICOLOR":       true,
 	}
-	env := make([]string, 0, len(os.Environ())+len(extra)+1)
+	env := make([]string, 0, len(os.Environ())+len(extra))
 	for _, entry := range os.Environ() {
 		k, _, _ := strings.Cut(entry, "=")
 		if !skip[k] {
 			env = append(env, entry)
 		}
-	}
-	if covDir := strings.TrimSpace(os.Getenv("FMIND_TEST_GOCOVERDIR")); covDir != "" {
-		runDir, err := os.MkdirTemp(covDir, "main-*") //nolint:usetesting // must persist inside FMIND_TEST_GOCOVERDIR until internal/covcheck merges it
-		if err != nil {
-			t.Fatalf("create GOCOVERDIR subdir: %v", err)
-		}
-		env = append(env, "GOCOVERDIR="+runDir)
 	}
 	return append(env, extra...)
 }
@@ -81,8 +53,7 @@ func cleanBinEnv(t *testing.T, extra ...string) []string {
 func TestCLIBinary(t *testing.T) {
 	t.Parallel()
 
-	mod := currentModulePath(t)
-	bin := buildTestBinary(t, mod+"/cmd/fmind,"+mod+"/internal/...", "-buildvcs=false")
+	bin := buildTestBinary(t, "-buildvcs=false")
 
 	for _, flag := range []string{"--version", "-V"} {
 		verCmd := exec.CommandContext(t.Context(), bin, flag)
@@ -95,7 +66,7 @@ func TestCLIBinary(t *testing.T) {
 		}
 	}
 
-	stampedBin := buildTestBinary(t, mod+"/cmd/fmind", "-ldflags", "-X main.version=v9.0.0")
+	stampedBin := buildTestBinary(t, "-ldflags", "-X main.version=v9.0.0")
 	stampCmd := exec.CommandContext(t.Context(), stampedBin, "--version")
 	stampCmd.Env = cleanBinEnv(t)
 	stampOut, err := stampCmd.Output()
