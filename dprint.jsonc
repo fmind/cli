@@ -5,9 +5,8 @@
   "excludes": [
     "**/*-lock.json",
     ".mise/locks/**",
-    "claims/json/",
-    "claims/*.md",
-    "!claims/CONTEXT.md"
+    "**/claims/**",
+    "!**/claims/CONTEXT.md"
   ],
   "markdown": {
     "textWrap": "never"

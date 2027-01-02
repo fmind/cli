@@ -13,5 +13,4 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
-TURE = "TURE" # Split sentinel '__FIX''TURE_OK__' in docs/assets/demo.tape
 arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)
