@@ -1,3 +1,4 @@
+// Package content filters, counts, and resolves articles and daily news editions.
 package content
 
 import (
@@ -9,17 +10,18 @@ import (
 )
 
 func matchSlugCandidates[T any](items []T, wanted string, slugOf func(T) string) []string {
+	wanted = strings.ToLower(strings.TrimSpace(wanted))
 	if wanted == "" {
 		return nil
 	}
 	for _, item := range items {
-		if slugOf(item) == wanted {
-			return []string{wanted}
+		if s := slugOf(item); strings.EqualFold(s, wanted) {
+			return []string{s}
 		}
 	}
 	var out []string
 	for _, item := range items {
-		if s := slugOf(item); strings.Contains(s, wanted) {
+		if s := slugOf(item); strings.Contains(strings.ToLower(s), wanted) {
 			out = append(out, s)
 		}
 	}
@@ -72,23 +74,14 @@ func matchesAllTerms(haystack string, terms []string) bool {
 	return true
 }
 
-func hasFold(values []string, want string) bool {
-	for _, v := range values {
-		if strings.EqualFold(v, want) {
-			return true
-		}
-	}
-	return false
-}
-
 // SearchArticles returns newest-first articles matching every whitespace-separated term
 // in query (and tag when non-empty), plus the total match count before limit truncation.
 func SearchArticles(articles []api.Article, query, tag string, limit int) (shown []api.Article, total int) {
 	terms := strings.Fields(strings.ToLower(query))
-	wantTag := strings.ToLower(tag)
+	wantTag := strings.ToLower(strings.TrimSpace(tag))
 	found := make([]api.Article, 0, len(articles))
 	for _, a := range articles {
-		if wantTag != "" && !hasFold(a.Tags, wantTag) {
+		if wantTag != "" && !hasFoldTrim(a.Tags, wantTag) {
 			continue
 		}
 		if len(terms) > 0 && !matchesAllTerms(articleHaystack(a), terms) {
@@ -99,15 +92,15 @@ func SearchArticles(articles []api.Article, query, tag string, limit int) (shown
 	return LatestArticles(found, limit), len(found)
 }
 
-// TagCounts returns case-insensitive article counts keyed by lowercase tag name,
+// TagCounts returns case-insensitive article counts keyed by trimmed lowercase tag name,
 // counting each article at most once per tag.
 func TagCounts(articles []api.Article) map[string]int {
 	counts := make(map[string]int)
 	for _, post := range articles {
 		seen := make(map[string]bool, len(post.Tags))
 		for _, tag := range post.Tags {
-			low := strings.ToLower(tag)
-			if !seen[low] {
+			low := strings.ToLower(strings.TrimSpace(tag))
+			if low != "" && !seen[low] {
 				seen[low] = true
 				counts[low]++
 			}

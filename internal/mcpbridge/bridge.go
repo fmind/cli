@@ -1,3 +1,4 @@
+// Package mcpbridge forwards stdio MCP sessions to bounded Streamable HTTP upstreams.
 package mcpbridge
 
 import (
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -416,6 +418,9 @@ func Serve(ctx context.Context, profileURL, version string, timeout time.Duratio
 	if err := NewBridgeServer(remote, version, timeout).Run(ctx, transport); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, syscall.EPIPE) {
+			return err
 		}
 		return errs.Runtime("the MCP bridge stopped unexpectedly after connecting")
 	}

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/fmind/cli/v9/internal/api"
-	"github.com/fmind/cli/v9/internal/content"
 	"github.com/fmind/cli/v9/internal/render"
 	"github.com/fmind/cli/v9/internal/textguard"
 )
@@ -105,8 +104,8 @@ func TestMarkdownAndEntityControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(codeOut, "\x1b[34mdef\x1b[0m") || strings.Contains(codeOut, "\x1b[94m") {
-		t.Fatalf("unexpected code ANSI slots: %q", codeOut)
+	if !strings.Contains(codeOut, "  def greet() -> str:") || strings.Contains(codeOut, "\x1b[") {
+		t.Fatalf("unexpected code block rendering: %q", codeOut)
 	}
 
 	for _, entity := range []string{"&#x202e;", "&#8238;", "&#x2066;", "&rlm;", "&lrm;"} {
@@ -345,7 +344,11 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.Projects(doc, opts); !strings.Contains(out, "VIDEO SERIES") || !strings.Contains(out, "Code") {
 		t.Fatalf("Projects = %q", out)
 	}
-	if out := render.Tags(doc, map[string]int{"agent": 1}, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
+	tags := []api.Tag{
+		{Name: "Agent", Description: "d", ArticleCount: new(1)},
+		{Name: "AI & ML", Description: "d"},
+	}
+	if out := render.Tags(tags, opts); !strings.Contains(out, "1 article ") || !strings.Contains(out, "0 articles") || !strings.Contains(out, "'AI & ML'") {
 		t.Fatalf("Tags = %q", out)
 	}
 	if out := render.Papers(doc, opts); !strings.Contains(out, "PUBLICATIONS") || !strings.Contains(out, "Slides") || !strings.Contains(out, "https://example.test/code") {
@@ -381,9 +384,9 @@ func TestAllSectionRenderersAndEmptyStates(t *testing.T) {
 	if out := render.News(nil, "", "", opts); out != "no news edition matches" {
 		t.Fatalf("empty News = %q", out)
 	}
-	taxOut := render.NewsTaxonomy("--category", "no category published", []content.TaxonomyCount{
-		{Name: "agents", LinkCount: 1},
-		{Name: "security", LinkCount: 3},
+	taxOut := render.NewsTaxonomy("--category", "no category published", []render.TaxonomyItem{
+		{Name: "agents", Count: 1},
+		{Name: "security", Count: 3},
 	}, opts)
 	if !strings.Contains(taxOut, "1 link ") || !strings.Contains(taxOut, "3 links") || !strings.Contains(taxOut, "fmind news --category") {
 		t.Fatalf("NewsTaxonomy = %q", taxOut)

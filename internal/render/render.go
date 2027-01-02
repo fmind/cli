@@ -1,3 +1,4 @@
+// Package render formats terminal cards, ANSI styles, and bounded Markdown output.
 package render
 
 import (
@@ -5,9 +6,14 @@ import (
 	"strings"
 
 	"github.com/fmind/cli/v9/internal/api"
-	"github.com/fmind/cli/v9/internal/content"
 	"github.com/fmind/cli/v9/internal/errs"
 )
+
+// TaxonomyItem pairs a published taxonomy label with its matching link count for display.
+type TaxonomyItem struct {
+	Name  string
+	Count int
+}
 
 func trimNewlines(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
@@ -254,11 +260,14 @@ func Articles(posts []api.Article, footer, footerURL string, opts Options) strin
 	return trimNewlines(out)
 }
 
-// Tags renders published article tags using precomputed case-insensitive article counts.
-func Tags(doc *api.Profile, counts map[string]int, opts Options) string {
-	blocks := make([]string, 0, len(doc.Tags))
-	for _, tag := range doc.Tags {
-		count := counts[strings.ToLower(tag.Name)]
+// Tags renders published article tags using each tag's ArticleCount (defaulting to 0).
+func Tags(tags []api.Tag, opts Options) string {
+	blocks := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		count := 0
+		if tag.ArticleCount != nil {
+			count = *tag.ArticleCount
+		}
 		suffix := "s"
 		if count == 1 {
 			suffix = ""
@@ -313,14 +322,14 @@ func News(editions []api.NewsEdition, footer, footerURL string, opts Options) st
 }
 
 // NewsTaxonomy renders published news categories or mediums with link counts and filter hints.
-func NewsTaxonomy(flag, empty string, items []content.TaxonomyCount, opts Options) string {
+func NewsTaxonomy(flag, empty string, items []TaxonomyItem, opts Options) string {
 	blocks := make([]string, 0, len(items))
 	for _, item := range items {
 		suffix := "s"
-		if item.LinkCount == 1 {
+		if item.Count == 1 {
 			suffix = ""
 		}
-		hint := fmt.Sprintf("%d link%s · fmind news %s %s", item.LinkCount, suffix, flag, bold(ShellArg(item.Name, false), opts.Color))
+		hint := fmt.Sprintf("%d link%s · fmind news %s %s", item.Count, suffix, flag, bold(ShellArg(item.Name, false), opts.Color))
 		blocks = append(blocks, entry(accent(item.Name, opts.Color), hint))
 	}
 	return listing(blocks, empty)

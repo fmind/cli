@@ -38,7 +38,7 @@ func writeJSONError(w io.Writer, code, message, hint string) error {
 		Message:   sanitizeOneLine(message),
 		Hint:      sanitizeOneLine(hint),
 	}
-	return emitJSON(w, env)
+	return writeJSON(w, env, false)
 }
 
 func writeOut(w io.Writer, s string) error {
@@ -54,11 +54,15 @@ func isInteractiveTTY(w io.Writer) bool {
 }
 
 func emitJSON(w io.Writer, payload any) error {
+	return writeJSON(w, payload, isInteractiveTTY(w))
+}
+
+func writeJSON(w io.Writer, payload any, pretty bool) error {
 	var (
 		raw []byte
 		err error
 	)
-	if isInteractiveTTY(w) {
+	if pretty {
 		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.ReorderRawObjects(true), jsontext.WithIndent("  "))
 	} else {
 		raw, err = json.Marshal(payload, json.Deterministic(true), jsontext.ReorderRawObjects(true))

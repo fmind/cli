@@ -1,6 +1,8 @@
+// Package api fetches bounded, validated live documents from the configured origin over IP-pinned HTTPS.
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -30,9 +31,7 @@ type Client struct {
 	profileURL string
 	timeout    time.Duration
 	version    string
-	mu         sync.Mutex
-	trPublic   *Transport
-	trLoopback *Transport
+	tr         *Transport
 }
 
 // NewClient returns a stateless HTTP API client bound to profileURL, timeout, and CLI version.
@@ -40,31 +39,44 @@ func NewClient(profileURL string, timeout time.Duration, version string) *Client
 	if timeout <= 0 {
 		timeout = Timeout
 	}
-	return &Client{profileURL: profileURL, timeout: timeout, version: version}
+	allowLoopback := false
+	if u, err := url.Parse(profileURL); err == nil {
+		allowLoopback = IsLoopbackHost(u.Hostname())
+	}
+	return &Client{
+		profileURL: profileURL,
+		timeout:    timeout,
+		version:    version,
+		tr:         NewTransport(timeout, allowLoopback),
+	}
 }
 
-// Close releases idle connections held by the client's HTTP transports.
+// Close releases idle connections held by the client's HTTP transport.
 func (c *Client) Close() {
-	c.mu.Lock()
-	pub, loop := c.trPublic, c.trLoopback
-	c.mu.Unlock()
-	if pub != nil {
-		pub.CloseIdleConnections()
-	}
-	if loop != nil {
-		loop.CloseIdleConnections()
+	if c.tr != nil {
+		c.tr.CloseIdleConnections()
 	}
 }
 
 // Transport wraps http.Transport with per-request proxy resolution and connect-time IP pinning.
 type Transport struct {
-	tr *http.Transport
+	tr      *http.Transport
+	proxyFn func(*http.Request) (*url.URL, error)
 }
 
-// NewTransport returns a hardened HTTP transport with explicit timeouts, call-time proxy resolution,
+// NewTransport returns a hardened HTTP transport with explicit timeouts, proxy resolution,
 // and connect-time IP pinning.
 func NewTransport(timeout time.Duration, allowLoopback bool) *Transport {
+	return NewTransportWithProxy(timeout, allowLoopback, http.ProxyFromEnvironment)
+}
+
+// NewTransportWithProxy returns a hardened HTTP transport using proxyFn for proxy selection.
+func NewTransportWithProxy(timeout time.Duration, allowLoopback bool, proxyFn func(*http.Request) (*url.URL, error)) *Transport {
+	if proxyFn == nil {
+		proxyFn = http.ProxyFromEnvironment
+	}
 	return &Transport{
+		proxyFn: proxyFn,
 		tr: &http.Transport{
 			Proxy: func(req *http.Request) (*url.URL, error) {
 				if u, ok := req.Context().Value(proxyURLKey{}).(*url.URL); ok {
@@ -73,6 +85,7 @@ func NewTransport(timeout time.Duration, allowLoopback bool) *Transport {
 				return nil, nil
 			},
 			DialContext:           pinnedDialContext(timeout, allowLoopback),
+			DisableCompression:    true,
 			ForceAttemptHTTP2:     true,
 			MaxIdleConns:          10,
 			IdleConnTimeout:       30 * time.Second,
@@ -85,7 +98,7 @@ func NewTransport(timeout time.Duration, allowLoopback bool) *Transport {
 
 // RoundTrip resolves the request proxy once and binds it to the request context for IP pinning.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	proxyURL, err := ProxyFromEnv(req)
+	proxyURL, err := resolveProxy(t.proxyFn, req)
 	if err != nil {
 		if req.Body != nil {
 			_ = req.Body.Close()
@@ -208,8 +221,7 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 
 // Download fetches targetURL within the client's timeout and MaxBytes, never exposing raw URLs or credentials in errors.
 func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte, error) {
-	u, err := ValidateHTTPURL(targetURL)
-	if err != nil {
+	if _, err := ValidateHTTPURL(targetURL); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -221,10 +233,11 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 	}
 	req.Header.Set("User-Agent", UserAgent(c.version))
 	req.Header.Set("Accept", accept)
+	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("Cache-Control", "no-cache")
 
 	httpClient := &http.Client{
-		Transport:     c.transport(IsLoopbackHost(u.Hostname())),
+		Transport:     c.tr,
 		CheckRedirect: CheckRedirect,
 	}
 	resp, err := httpClient.Do(req)
@@ -242,23 +255,68 @@ func (c *Client) Download(ctx context.Context, targetURL, accept string) ([]byte
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, errs.Runtime(fmt.Sprintf("the website returned HTTP %d", resp.StatusCode))
 	}
+	return readResponseBody(ctx, resp)
+}
+
+func mapReadError(ctx context.Context, err error) error {
+	if IsTimeout(ctx, err) {
+		return errs.Timeout("the website request timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
+	}
+	return errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
+}
+
+func readResponseBody(ctx context.Context, resp *http.Response) ([]byte, error) {
 	if resp.ContentLength > MaxBytes {
 		return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBytes+1))
-	if err != nil {
-		if IsTimeout(ctx, err) {
-			return nil, errs.Timeout("the website request timed out; check your connection and --profile-url / FMIND_PROFILE_URL", context.DeadlineExceeded)
+	wire := &io.LimitedReader{R: resp.Body, N: MaxBytes + 1}
+	encVals := resp.Header.Values("Content-Encoding")
+	if len(encVals) > 1 {
+		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
+	}
+	enc := ""
+	if len(encVals) == 1 {
+		enc = strings.ToLower(strings.TrimSpace(encVals[0]))
+	}
+	switch enc {
+	case "", "identity":
+		data, err := io.ReadAll(wire)
+		if err != nil {
+			return nil, mapReadError(ctx, err)
 		}
+		if len(data) > MaxBytes {
+			return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
+		}
+		if resp.ContentLength >= 0 && int64(len(data)) != resp.ContentLength {
+			return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
+		}
+		return data, nil
+	case "gzip":
+		gz, err := gzip.NewReader(wire)
+		if err != nil {
+			if wire.N == 0 {
+				return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
+			}
+			return nil, mapReadError(ctx, err)
+		}
+		defer func() { _ = gz.Close() }()
+		data, err := io.ReadAll(io.LimitReader(gz, MaxBytes+1))
+		if err != nil {
+			if wire.N == 0 {
+				return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
+			}
+			return nil, mapReadError(ctx, err)
+		}
+		if wire.N == 0 || len(data) > MaxBytes {
+			return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
+		}
+		if rawRead := int64(MaxBytes+1) - wire.N; resp.ContentLength >= 0 && rawRead != resp.ContentLength {
+			return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
+		}
+		return data, nil
+	default:
 		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
 	}
-	if len(data) > MaxBytes {
-		return nil, errs.Runtime(fmt.Sprintf("the website returned more than %d bytes", MaxBytes))
-	}
-	if resp.ContentLength >= 0 && int64(len(data)) != resp.ContentLength {
-		return nil, errs.Runtime("could not read the website; check your connection and --profile-url / FMIND_PROFILE_URL")
-	}
-	return data, nil
 }
 
 // IsTimeout reports whether ctx expired or err represents a timeout error.
@@ -268,19 +326,4 @@ func IsTimeout(ctx context.Context, err error) bool {
 	}
 	netErr, ok := errors.AsType[net.Error](err)
 	return ok && netErr.Timeout()
-}
-
-func (c *Client) transport(allowLoopback bool) *Transport {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if allowLoopback {
-		if c.trLoopback == nil {
-			c.trLoopback = NewTransport(c.timeout, true)
-		}
-		return c.trLoopback
-	}
-	if c.trPublic == nil {
-		c.trPublic = NewTransport(c.timeout, false)
-	}
-	return c.trPublic
 }

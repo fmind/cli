@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -135,7 +134,6 @@ func TestLiveSmoke(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "mcp")
-	cmd.Env = os.Environ()
 	var mcpErr bytes.Buffer
 	cmd.Stderr = &mcpErr
 	client := mcp.NewClient(&mcp.Implementation{Name: "smoke", Version: "1.0.0"}, nil)

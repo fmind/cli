@@ -39,6 +39,13 @@ func TestLatestAndSearchArticles(t *testing.T) {
 	if got := content.TagCounts(articles); !maps.Equal(got, wantCounts) {
 		t.Fatalf("TagCounts = %v, want %v", got, wantCounts)
 	}
+	paddedArticles := []api.Article{
+		{Slug: "p1", Tags: []string{" Agent ", "   ", "agent"}},
+		{Slug: "p2", Tags: []string{"\tLLM\n"}},
+	}
+	if got := content.TagCounts(paddedArticles); !maps.Equal(got, map[string]int{"agent": 1, "llm": 1}) {
+		t.Fatalf("TagCounts(padded) = %v, want map[agent:1 llm:1]", got)
+	}
 
 	if got, want := content.ArticleCandidates(articles, "older"), []string{"older"}; !slices.Equal(got, want) {
 		t.Fatalf("exact candidate = %v, want %v", got, want)
@@ -48,6 +55,16 @@ func TestLatestAndSearchArticles(t *testing.T) {
 	}
 	if got := content.ArticleCandidates(articles, ""); len(got) != 0 {
 		t.Fatalf("empty wanted got %v", got)
+	}
+	mixed := []api.Article{
+		{Slug: "Mixed-Case-Slug", Title: "Mixed"},
+		{Slug: "Other-Mixed-Item", Title: "Other"},
+	}
+	if got, want := content.ArticleCandidates(mixed, " mixed-case-slug "), []string{"Mixed-Case-Slug"}; !slices.Equal(got, want) {
+		t.Fatalf("case-insensitive exact candidate = %v, want %v", got, want)
+	}
+	if got, want := content.ArticleCandidates(mixed, "MIXED"), []string{"Mixed-Case-Slug", "Other-Mixed-Item"}; !slices.Equal(got, want) {
+		t.Fatalf("case-insensitive partial candidates = %v, want %v", got, want)
 	}
 	if art, ok := content.ArticleBySlug(articles, "older"); !ok || art.Title != "Older Post" {
 		t.Fatalf("ArticleBySlug got (%+v, %v)", art, ok)

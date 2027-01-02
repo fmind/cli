@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/fmind/cli/v9/internal/api"
@@ -575,5 +577,38 @@ func TestPartialCapabilityBridge(t *testing.T) {
 	res, err := hs.CallTool(ctx, &mcp.CallToolParams{Name: "ping", Arguments: map[string]any{}})
 	if err != nil || res.IsError {
 		t.Fatalf("ping failed: (%+v, %v)", res, err)
+	}
+}
+
+type epipeConn struct{}
+
+func (epipeConn) Read(context.Context) (jsonrpc.Message, error) { return nil, syscall.EPIPE }
+func (epipeConn) Write(context.Context, jsonrpc.Message) error  { return syscall.EPIPE }
+func (epipeConn) Close() error                                  { return nil }
+func (epipeConn) SessionID() string                             { return "" }
+
+type epipeTransport struct{}
+
+func (epipeTransport) Connect(context.Context) (mcp.Connection, error) {
+	return epipeConn{}, nil
+}
+
+func TestServePropagatesEPIPE(t *testing.T) {
+	t.Parallel()
+	upstream := newSyntheticUpstream(nil)
+	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+		return upstream
+	}, &mcp.StreamableHTTPOptions{
+		Stateless:    true,
+		JSONResponse: true,
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	err := mcpbridge.Serve(t.Context(), srv.URL+"/api/profile", "9.0.0", api.Timeout, epipeTransport{})
+	if !errors.Is(err, syscall.EPIPE) {
+		t.Fatalf("Serve EPIPE got %v, want syscall.EPIPE", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -60,6 +61,12 @@ const (
 	SectionAll = (1 << iota) - 1
 )
 
+type decodePathError struct {
+	relPath string
+}
+
+func (e *decodePathError) Error() string { return e.relPath }
+
 func invalidErr(path string) error {
 	name := path
 	if i := strings.IndexAny(name, ".["); i >= 0 {
@@ -68,8 +75,198 @@ func invalidErr(path string) error {
 	return errs.Runtime(fmt.Sprintf("the %s endpoint returned an invalid %s at %s", name, documents[name], path))
 }
 
+func joinDecodePath(base, pointer string) string {
+	var out strings.Builder
+	out.WriteString(base)
+	for tok := range jsontext.Pointer(pointer).Tokens() {
+		if _, err := strconv.Atoi(tok); err == nil {
+			out.WriteString("[" + tok + "]")
+		} else {
+			out.WriteString("." + tok)
+		}
+	}
+	return out.String()
+}
+
+func mapDecodeErr(basePath string, err error) error {
+	if appErr, ok := errors.AsType[*errs.Error](err); ok {
+		return appErr
+	}
+	if pe, ok := errors.AsType[*decodePathError](err); ok {
+		return invalidErr(joinDecodePath(basePath, pe.relPath))
+	}
+	if semErr, ok := errors.AsType[*json.SemanticError](err); ok && semErr.JSONPointer != "" {
+		return invalidErr(joinDecodePath(basePath, string(semErr.JSONPointer)))
+	}
+	return invalidErr(basePath)
+}
+
+func unmarshalStrictString(dec *jsontext.Decoder, dst *string) error {
+	switch dec.PeekKind() {
+	case 'n':
+		_, err := dec.ReadToken()
+		*dst = ""
+		return err
+	case '"':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		s := tok.String()
+		if textguard.HasControlChars(s) {
+			return errs.Runtime("the website returned terminal control characters")
+		}
+		*dst = s
+		return nil
+	default:
+		return &decodePathError{relPath: string(dec.StackPointer())}
+	}
+}
+
+func unmarshalStrictStringSlice(dec *jsontext.Decoder, dst *[]string) error {
+	switch dec.PeekKind() {
+	case 'n':
+		_, err := dec.ReadToken()
+		*dst = nil
+		return err
+	case '[':
+		basePtr := string(dec.StackPointer())
+		if _, err := dec.ReadToken(); err != nil {
+			return err
+		}
+		out := []string{}
+		for dec.PeekKind() != ']' {
+			if dec.PeekKind() != '"' {
+				return &decodePathError{relPath: basePtr + "/" + strconv.Itoa(len(out))}
+			}
+			tok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			s := tok.String()
+			if textguard.HasControlChars(s) {
+				return errs.Runtime("the website returned terminal control characters")
+			}
+			out = append(out, s)
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return err
+		}
+		*dst = out
+		return nil
+	default:
+		return &decodePathError{relPath: string(dec.StackPointer())}
+	}
+}
+
+func unmarshalStrictInt(dec *jsontext.Decoder, dst *int) error {
+	switch dec.PeekKind() {
+	case 'n':
+		_, err := dec.ReadToken()
+		*dst = 0
+		return err
+	case '0':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		raw := tok.String()
+		if strings.ContainsAny(raw, ".eE") {
+			return &decodePathError{relPath: string(dec.StackPointer())}
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			return &decodePathError{relPath: string(dec.StackPointer())}
+		}
+		*dst = v
+		return nil
+	default:
+		return &decodePathError{relPath: string(dec.StackPointer())}
+	}
+}
+
+var leafUnmarshalers = json.JoinUnmarshalers(
+	json.UnmarshalFromFunc(unmarshalStrictString),
+	json.UnmarshalFromFunc(unmarshalStrictStringSlice),
+	json.UnmarshalFromFunc(unmarshalStrictInt),
+)
+
+func checkRequiredKeys(raw jsontext.Value, required []string) (string, error) {
+	if raw.Kind() != '{' {
+		return "", errors.New("expected JSON object")
+	}
+	if len(required) == 0 {
+		return "", nil
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.ReadToken(); err != nil {
+		return "", err
+	}
+	present := make(map[string]bool, len(required))
+	for dec.PeekKind() != '}' {
+		keyTok, err := dec.ReadToken()
+		if err != nil {
+			return "", err
+		}
+		key := keyTok.String()
+		valKind := dec.PeekKind()
+		if err := dec.SkipValue(); err != nil {
+			return "", err
+		}
+		if slices.Contains(required, key) {
+			present[key] = valKind != 'n'
+		}
+	}
+	for _, key := range required {
+		if !present[key] {
+			return key, nil
+		}
+	}
+	return "", nil
+}
+
+func strictObjectUnmarshaler[T any](required ...string) *json.Unmarshalers {
+	return json.UnmarshalFromFunc(func(dec *jsontext.Decoder, dst *T) error {
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		basePtr := string(dec.StackPointer())
+		if raw.Kind() != '{' {
+			return &decodePathError{relPath: basePtr}
+		}
+		missing, err := checkRequiredKeys(raw, required)
+		if err != nil {
+			return &decodePathError{relPath: basePtr}
+		}
+		if missing != "" {
+			return &decodePathError{relPath: basePtr + "/" + missing}
+		}
+		if err := json.Unmarshal(raw, dst, json.WithUnmarshalers(leafUnmarshalers)); err != nil {
+			if appErr, ok := errors.AsType[*errs.Error](err); ok {
+				return appErr
+			}
+			if pe, ok := errors.AsType[*decodePathError](err); ok {
+				return &decodePathError{relPath: basePtr + pe.relPath}
+			}
+			if semErr, ok := errors.AsType[*json.SemanticError](err); ok && semErr.JSONPointer != "" {
+				return &decodePathError{relPath: basePtr + string(semErr.JSONPointer)}
+			}
+			return err
+		}
+		return nil
+	})
+}
+
+var strictUnmarshalOpts = json.WithUnmarshalers(json.JoinUnmarshalers(
+	leafUnmarshalers,
+	strictObjectUnmarshaler[Social]("name", "url"),
+	strictObjectUnmarshaler[ThesisLink]("label", "url"),
+	strictObjectUnmarshaler[NewsItem]("title", "url", "domain", "description"),
+))
+
 // validateJSON streams payload with jsontext.Decoder to enforce valid UTF-8, a single JSON object,
-// nesting depth <= MaxDepth, and finite JSON numbers without allocating a generic map tree.
+// nesting depth <= MaxDepth, finite JSON numbers, and control-free object keys without allocating a map tree.
 func validateJSON(payload []byte, name string) error {
 	if !utf8.Valid(payload) {
 		return errs.Runtime(fmt.Sprintf("the %s endpoint did not return JSON", name))
@@ -107,6 +304,14 @@ func validateJSON(payload []byte, name string) error {
 			}
 		case '}', ']':
 			depth--
+		case '"':
+			if d := dec.StackDepth(); d > 0 {
+				if k, n := dec.StackIndex(d); k == '{' && n%2 == 1 {
+					if textguard.HasControlChars(tok.String()) {
+						return errs.Runtime("the website returned terminal control characters")
+					}
+				}
+			}
 		case '0':
 			f, parseErr := strconv.ParseFloat(tok.String(), 64)
 			if math.IsNaN(f) || math.IsInf(f, 0) || (parseErr != nil && !errors.Is(parseErr, strconv.ErrRange)) {
@@ -137,67 +342,23 @@ func requireField(obj map[string]jsontext.Value, path, key string) (jsontext.Val
 	return val, nil
 }
 
-func requireFields(obj map[string]jsontext.Value, path string, keys ...string) error {
-	for _, key := range keys {
-		if _, err := requireField(obj, path, key); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func checkFieldControl(path, key, value string) error {
-	if textguard.HasControlChars(value) {
-		return errs.Runtime("the website returned terminal control characters at " + path + "." + key)
-	}
-	return nil
-}
-
-func decodeStringSlice(raw jsontext.Value, path string) ([]string, error) {
-	if raw.Kind() != '[' {
-		return nil, invalidErr(path)
-	}
-	var elems []jsontext.Value
-	if err := json.Unmarshal(raw, &elems); err != nil {
-		return nil, invalidErr(path)
-	}
-	out := make([]string, len(elems))
-	for i, el := range elems {
-		if el.Kind() != '"' {
-			return nil, invalidErr(fmt.Sprintf("%s[%d]", path, i))
-		}
-		var s string
-		if err := json.Unmarshal(el, &s); err != nil {
-			return nil, invalidErr(fmt.Sprintf("%s[%d]", path, i))
-		}
-		if textguard.HasControlChars(s) {
-			return nil, errs.Runtime(fmt.Sprintf("the website returned terminal control characters at %s[%d]", path, i))
-		}
-		out[i] = s
-	}
-	return out, nil
-}
-
-func decodeTypedObject[T any](raw jsontext.Value, path string, required []string, validate func(T, map[string]jsontext.Value, string) error) (T, error) {
+func decodeTypedObject[T any](raw jsontext.Value, path string, required ...string) (T, error) {
 	var zero T
-	obj, err := decodeObjectRaw(raw, path)
+	missing, err := checkRequiredKeys(raw, required)
 	if err != nil {
-		return zero, err
-	}
-	if err := requireFields(obj, path, required...); err != nil {
-		return zero, err
-	}
-	var dst T
-	if err := json.Unmarshal(raw, &dst); err != nil {
 		return zero, invalidErr(path)
 	}
-	if err := validate(dst, obj, path); err != nil {
-		return zero, err
+	if missing != "" {
+		return zero, invalidErr(path + "." + missing)
+	}
+	var dst T
+	if err := json.Unmarshal(raw, &dst, strictUnmarshalOpts); err != nil {
+		return zero, mapDecodeErr(path, err)
 	}
 	return dst, nil
 }
 
-func decodeTypedSlice[T any](raw jsontext.Value, path string, required []string, validate func(T, map[string]jsontext.Value, string) error) ([]T, error) {
+func decodeTypedSlice[T any](raw jsontext.Value, path string, required ...string) ([]T, error) {
 	if raw.Kind() != '[' {
 		return nil, invalidErr(path)
 	}
@@ -207,8 +368,7 @@ func decodeTypedSlice[T any](raw jsontext.Value, path string, required []string,
 	}
 	out := make([]T, len(items))
 	for i, itemRaw := range items {
-		itemPath := fmt.Sprintf("%s[%d]", path, i)
-		decoded, err := decodeTypedObject(itemRaw, itemPath, required, validate)
+		decoded, err := decodeTypedObject[T](itemRaw, fmt.Sprintf("%s[%d]", path, i), required...)
 		if err != nil {
 			return nil, err
 		}
@@ -217,21 +377,12 @@ func decodeTypedSlice[T any](raw jsontext.Value, path string, required []string,
 	return out, nil
 }
 
-func decodeSectionSlice[T any](root map[string]jsontext.Value, key string, required []string, validate func(T, map[string]jsontext.Value, string) error) ([]T, error) {
+func decodeSectionSlice[T any](root map[string]jsontext.Value, key string, required ...string) ([]T, error) {
 	raw, err := requireField(root, "profile", key)
 	if err != nil {
 		return nil, err
 	}
-	return decodeTypedSlice(raw, "profile."+key, required, validate)
-}
-
-func checkPairs(path string, pairs ...string) error {
-	for i := 0; i+1 < len(pairs); i += 2 {
-		if err := checkFieldControl(path, pairs[i], pairs[i+1]); err != nil {
-			return err
-		}
-	}
-	return nil
+	return decodeTypedSlice[T](raw, "profile."+key, required...)
 }
 
 // ParseProfile decodes, safety-checks, and validates all sections of a /api/profile JSON payload.
@@ -239,8 +390,8 @@ func ParseProfile(payload []byte) (*Profile, error) {
 	return ParseProfileSections(payload, SectionAll)
 }
 
-// ParseProfileSections enforces global JSON safety limits (UTF-8, single object, MaxDepth, finite numbers)
-// and validates only the requested profile sections (defaulting to SectionAll when sections == 0).
+// ParseProfileSections enforces global JSON safety limits (UTF-8, single object, MaxDepth, finite numbers,
+// control-free keys) and validates only the requested profile sections (defaulting to SectionAll when sections == 0).
 func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, error) {
 	if err := validateJSON(payload, "profile"); err != nil {
 		return nil, err
@@ -262,7 +413,10 @@ func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, er
 			if err != nil {
 				return err
 			}
-			profile.Metadata, err = decodeMetadata(raw, "profile.metadata")
+			profile.Metadata, err = decodeTypedObject[Metadata](raw, "profile.metadata",
+				"name", "alternate_name", "job_title", "headline_primary",
+				"headline_secondary", "work_location", "email", "site_url", "socials",
+			)
 			return err
 		}},
 		{SectionBiography, func() error {
@@ -270,32 +424,34 @@ func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, er
 			if err != nil {
 				return err
 			}
-			profile.Biography, err = decodeStringSlice(raw, "profile.biography")
-			return err
+			if err := json.Unmarshal(raw, &profile.Biography, strictUnmarshalOpts); err != nil {
+				return mapDecodeErr("profile.biography", err)
+			}
+			return nil
 		}},
 		{SectionExpertise, func() error {
 			var err error
-			profile.Expertise, err = decodeSectionSlice(root, "expertise", []string{"title", "description"}, validateExpertise)
+			profile.Expertise, err = decodeSectionSlice[Expertise](root, "expertise", "title", "description")
 			return err
 		}},
 		{SectionExperience, func() error {
 			var err error
-			profile.Experience, err = decodeSectionSlice(root, "experience", []string{"company", "title", "description", "tags"}, validateExperience)
+			profile.Experience, err = decodeSectionSlice[Experience](root, "experience", "company", "title", "description", "tags")
 			return err
 		}},
 		{SectionLeadership, func() error {
 			var err error
-			profile.Leadership, err = decodeSectionSlice(root, "leadership", []string{"organization", "role", "description", "url"}, validateLeadership)
+			profile.Leadership, err = decodeSectionSlice[Leadership](root, "leadership", "organization", "role", "description", "url")
 			return err
 		}},
 		{SectionCertifications, func() error {
 			var err error
-			profile.Certifications, err = decodeSectionSlice(root, "certifications", []string{"title", "issuer", "active", "url"}, validateCertification)
+			profile.Certifications, err = decodeSectionSlice[Certification](root, "certifications", "title", "issuer", "active", "url")
 			return err
 		}},
 		{SectionSpecializations, func() error {
 			var err error
-			profile.Specializations, err = decodeSectionSlice(root, "specializations", []string{"title", "issuer_details", "url"}, validateSpecialization)
+			profile.Specializations, err = decodeSectionSlice[Specialization](root, "specializations", "title", "issuer_details", "url")
 			return err
 		}},
 		{SectionThesis, func() error {
@@ -303,42 +459,42 @@ func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, er
 			if err != nil {
 				return err
 			}
-			profile.Thesis, err = decodeThesis(raw, "profile.thesis")
+			profile.Thesis, err = decodeTypedObject[Thesis](raw, "profile.thesis", "title", "institution_details", "description", "url")
 			return err
 		}},
 		{SectionPapers, func() error {
 			var err error
-			profile.Papers, err = decodeSectionSlice(root, "papers", []string{"title", "venue", "url", "code", "code_label"}, validatePaper)
+			profile.Papers, err = decodeSectionSlice[Paper](root, "papers", "title", "venue", "url", "code", "code_label")
 			return err
 		}},
 		{SectionOpenSource, func() error {
 			var err error
-			profile.OpenSource, err = decodeSectionSlice(root, "open_source", []string{"title", "description", "href"}, validateOpenSource)
+			profile.OpenSource, err = decodeSectionSlice[OpenSourceProject](root, "open_source", "title", "description", "href")
 			return err
 		}},
 		{SectionYoutubeSeries, func() error {
 			var err error
-			profile.YoutubeSeries, err = decodeSectionSlice(root, "youtube_series", []string{"title", "description", "url"}, validateYoutubeSeries)
+			profile.YoutubeSeries, err = decodeSectionSlice[YoutubeSeries](root, "youtube_series", "title", "description", "url")
 			return err
 		}},
 		{SectionSitePages, func() error {
 			var err error
-			profile.SitePages, err = decodeSectionSlice(root, "site_pages", []string{"title", "description", "audience", "url"}, validateSitePage)
+			profile.SitePages, err = decodeSectionSlice[SitePage](root, "site_pages", "title", "description", "audience", "url")
 			return err
 		}},
 		{SectionArticles, func() error {
 			var err error
-			profile.Articles, err = decodeSectionSlice(root, "articles", []string{"title", "description", "slug", "date", "tags", "reading_minutes"}, validateArticle)
+			profile.Articles, err = decodeSectionSlice[Article](root, "articles", "title", "description", "slug", "date", "tags", "reading_minutes")
 			return err
 		}},
 		{SectionServices, func() error {
 			var err error
-			profile.Services, err = decodeSectionSlice(root, "services", []string{"title", "description", "badge", "cta_url"}, validateService)
+			profile.Services, err = decodeSectionSlice[Service](root, "services", "title", "description", "badge", "cta_url")
 			return err
 		}},
 		{SectionTags, func() error {
 			var err error
-			profile.Tags, err = decodeSectionSlice(root, "tags", []string{"name", "description"}, validateTag)
+			profile.Tags, err = decodeSectionSlice[Tag](root, "tags", "name", "description")
 			return err
 		}},
 	}
@@ -351,107 +507,6 @@ func ParseProfileSections(payload []byte, sections ProfileSection) (*Profile, er
 		}
 	}
 	return profile, nil
-}
-
-func decodeMetadata(raw jsontext.Value, path string) (Metadata, error) {
-	required := []string{
-		"name", "alternate_name", "job_title", "headline_primary",
-		"headline_secondary", "work_location", "email", "site_url", "socials",
-	}
-	return decodeTypedObject(raw, path, required, func(m Metadata, obj map[string]jsontext.Value, p string) error {
-		if err := checkPairs(p,
-			"name", m.Name,
-			"alternate_name", m.AlternateName,
-			"job_title", m.JobTitle,
-			"headline_primary", m.HeadlinePrimary,
-			"headline_secondary", m.HeadlineSecondary,
-			"work_location", m.WorkLocation,
-			"email", m.Email,
-			"site_url", m.SiteURL,
-		); err != nil {
-			return err
-		}
-		_, err := decodeTypedSlice(obj["socials"], p+".socials", []string{"name", "url"}, func(s Social, _ map[string]jsontext.Value, sp string) error {
-			return checkPairs(sp, "name", s.Name, "url", s.URL)
-		})
-		return err
-	})
-}
-
-func validateExpertise(e Expertise, _ map[string]jsontext.Value, p string) error {
-	return checkPairs(p, "title", e.Title, "description", e.Description)
-}
-
-func validateExperience(e Experience, obj map[string]jsontext.Value, p string) error {
-	if err := checkPairs(p, "company", e.Company, "title", e.Title, "description", e.Description); err != nil {
-		return err
-	}
-	_, err := decodeStringSlice(obj["tags"], p+".tags")
-	return err
-}
-
-func validateLeadership(l Leadership, _ map[string]jsontext.Value, p string) error {
-	return checkPairs(p, "organization", l.Organization, "role", l.Role, "description", l.Description, "url", l.URL)
-}
-
-func validateCertification(c Certification, _ map[string]jsontext.Value, p string) error {
-	return checkPairs(p, "title", c.Title, "issuer", c.Issuer, "url", c.URL)
-}
-
-func validateSpecialization(s Specialization, _ map[string]jsontext.Value, p string) error {
-	return checkPairs(p, "title", s.Title, "issuer_details", s.IssuerDetails, "url", s.URL)
-}
-
-func decodeThesis(raw jsontext.Value, path string) (Thesis, error) {
-	return decodeTypedObject(raw, path, []string{"title", "institution_details", "description", "url"}, func(t Thesis, obj map[string]jsontext.Value, p string) error {
-		if err := checkPairs(p, "title", t.Title, "institution_details", t.InstitutionDetails, "description", t.Description, "url", t.URL); err != nil {
-			return err
-		}
-		if linksRaw, ok := obj["links"]; ok && len(linksRaw) > 0 && linksRaw.Kind() != 'n' {
-			if _, err := decodeTypedSlice(linksRaw, p+".links", []string{"label", "url"}, func(l ThesisLink, _ map[string]jsontext.Value, lp string) error {
-				return checkPairs(lp, "label", l.Label, "url", l.URL)
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func validatePaper(p Paper, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "title", p.Title, "venue", p.Venue, "url", p.URL, "code", p.Code, "code_label", p.CodeLabel)
-}
-
-func validateOpenSource(o OpenSourceProject, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "title", o.Title, "description", o.Description, "href", o.Href, "repo", o.Repo)
-}
-
-func validateYoutubeSeries(y YoutubeSeries, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "title", y.Title, "description", y.Description, "url", y.URL)
-}
-
-func validateSitePage(s SitePage, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "title", s.Title, "description", s.Description, "audience", s.Audience, "url", s.URL)
-}
-
-func validateArticle(a Article, obj map[string]jsontext.Value, path string) error {
-	rawMin := string(obj["reading_minutes"])
-	if strings.ContainsAny(rawMin, ".eE") {
-		return invalidErr(path + ".reading_minutes")
-	}
-	if err := checkPairs(path, "title", a.Title, "description", a.Description, "slug", a.Slug, "date", a.Date); err != nil {
-		return err
-	}
-	_, err := decodeStringSlice(obj["tags"], path+".tags")
-	return err
-}
-
-func validateService(s Service, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "title", s.Title, "description", s.Description, "badge", s.Badge, "cta_url", s.CTAURL)
-}
-
-func validateTag(t Tag, _ map[string]jsontext.Value, path string) error {
-	return checkPairs(path, "name", t.Name, "description", t.Description)
 }
 
 // ParseNews decodes, safety-checks, and validates a /api/news JSON payload.
@@ -468,55 +523,18 @@ func ParseNews(payload []byte) (*NewsArchive, error) {
 		return nil, err
 	}
 	var archiveURL string
-	if err := json.Unmarshal(urlRaw, &archiveURL); err != nil {
-		return nil, invalidErr("news.url")
-	}
-	if err := checkFieldControl("news", "url", archiveURL); err != nil {
-		return nil, err
+	if err := json.Unmarshal(urlRaw, &archiveURL, strictUnmarshalOpts); err != nil {
+		return nil, mapDecodeErr("news.url", err)
 	}
 	edsRaw, err := requireField(root, "news", "editions")
 	if err != nil {
 		return nil, err
 	}
-	editions, err := decodeTypedSlice(edsRaw, "news.editions", []string{"slug", "date", "title", "url", "items"}, validateNewsEdition)
+	editions, err := decodeTypedSlice[NewsEdition](edsRaw, "news.editions", "slug", "date", "title", "url", "items")
 	if err != nil {
 		return nil, err
 	}
 	return &NewsArchive{URL: archiveURL, Editions: editions}, nil
-}
-
-func validateNewsEdition(ed NewsEdition, obj map[string]jsontext.Value, path string) error {
-	if err := checkPairs(path,
-		"slug", ed.Slug,
-		"date", ed.Date,
-		"title", ed.Title,
-		"topic", ed.Topic,
-		"description", ed.Description,
-		"url", ed.URL,
-		"markdown_url", ed.MarkdownURL,
-	); err != nil {
-		return err
-	}
-	_, err := decodeTypedSlice(obj["items"], path+".items", []string{"title", "url", "domain", "description"}, validateNewsItem)
-	return err
-}
-
-func validateNewsItem(it NewsItem, obj map[string]jsontext.Value, path string) error {
-	if err := checkPairs(path,
-		"title", it.Title,
-		"url", it.URL,
-		"domain", it.Domain,
-		"description", it.Description,
-		"medium", it.Medium,
-	); err != nil {
-		return err
-	}
-	if catsRaw, ok := obj["categories"]; ok && len(catsRaw) > 0 && catsRaw.Kind() != 'n' {
-		if _, err := decodeStringSlice(catsRaw, path+".categories"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // ParseMarkdown validates an article body payload, rejecting HTML error pages and control sequences.
@@ -533,11 +551,6 @@ func ParseMarkdown(payload []byte) (string, error) {
 		return "", errs.Runtime("the article contained terminal control characters")
 	}
 	return text, nil
-}
-
-// LoadProfile fetches and validates all sections of the live portfolio document.
-func (c *Client) LoadProfile(ctx context.Context) (*Profile, error) {
-	return c.LoadProfileSections(ctx, SectionAll)
 }
 
 // LoadProfileSections fetches the live portfolio document and validates only the requested sections.

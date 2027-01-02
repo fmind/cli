@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -9,13 +10,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fmind/cli/v9/internal/api"
 	"github.com/fmind/cli/v9/internal/errs"
-	"github.com/fmind/cli/v9/internal/textguard"
 )
 
 func syntheticProfileMap() map[string]any {
@@ -66,14 +67,19 @@ func mustMarshal(t *testing.T, v any) []byte {
 	return b
 }
 
-func newTestHTTPClient(t *testing.T, timeout time.Duration, allowLoopback bool) *http.Client {
+func newTestHTTPClientWithProxy(t *testing.T, timeout time.Duration, allowLoopback bool, proxyFn func(*http.Request) (*url.URL, error)) *http.Client {
 	t.Helper()
-	tr := api.NewTransport(timeout, allowLoopback)
+	tr := api.NewTransportWithProxy(timeout, allowLoopback, proxyFn)
 	t.Cleanup(tr.CloseIdleConnections)
 	return &http.Client{
 		Transport:     tr,
 		CheckRedirect: api.CheckRedirect,
 	}
+}
+
+func newTestHTTPClient(t *testing.T, timeout time.Duration, allowLoopback bool) *http.Client {
+	t.Helper()
+	return newTestHTTPClientWithProxy(t, timeout, allowLoopback, nil)
 }
 
 func TestValidateHTTPURL(t *testing.T) {
@@ -138,58 +144,31 @@ func TestOriginAndArticleURL(t *testing.T) {
 	}
 }
 
-func TestProxyFromEnvCallTime(t *testing.T) {
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9001")
-	t.Setenv("NO_PROXY", "localhost,.internal.test,10.0.0.0/8")
-
-	reqExternal, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.test/api", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy, err := api.ProxyFromEnv(reqExternal)
-	if err != nil || proxy == nil || proxy.String() != "http://127.0.0.1:9001" {
-		t.Fatalf("external proxy = (%v, %v)", proxy, err)
-	}
-
-	for _, bypass := range []string{"http://localhost/x", "http://api.internal.test/x", "http://10.1.2.3/x"} {
-		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bypass, http.NoBody)
+func TestProxyLoopbackBypass(t *testing.T) {
+	t.Parallel()
+	called := false
+	tr := api.NewTransportWithProxy(api.Timeout, true, func(_ *http.Request) (*url.URL, error) {
+		called = true
+		return nil, errors.New("proxy must not be called for loopback")
+	})
+	t.Cleanup(tr.CloseIdleConnections)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	client := &http.Client{Transport: tr, CheckRedirect: api.CheckRedirect}
+	for _, raw := range []string{srv.URL, strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, raw, http.NoBody)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := api.ProxyFromEnv(r)
-		if err != nil || p != nil {
-			t.Fatalf("NO_PROXY failed for %s: (%v, %v)", bypass, p, err)
-		}
-	}
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9002")
-	proxy2, err := api.ProxyFromEnv(reqExternal)
-	if err != nil || proxy2 == nil || proxy2.String() != "http://127.0.0.1:9002" {
-		t.Fatalf("updated proxy = (%v, %v)", proxy2, err)
-	}
-	t.Setenv("HTTP_PROXY", "127.0.0.1:9003")
-	proxy3, err := api.ProxyFromEnv(reqExternal)
-	if err != nil || proxy3 == nil || proxy3.String() != "http://127.0.0.1:9003" {
-		t.Fatalf("schemeless proxy = (%v, %v)", proxy3, err)
-	}
-	for _, bad := range []string{"ftp://user:synth-pass@proxy.example:21", "http://"} { // betterleaks:allow (synthetic credential)
-		t.Setenv("HTTP_PROXY", bad)
-		if p, err := api.ProxyFromEnv(reqExternal); err == nil {
-			t.Errorf("ProxyFromEnv(%q) = (%v, nil), want error", bad, p)
-		} else if strings.Contains(err.Error(), "synth-pass") {
-			t.Errorf("ProxyFromEnv(%q) leaked credential in error: %v", bad, err)
-		}
-	}
-
-	// Loopback targets bypass ambient proxies even when NO_PROXY is unset.
-	t.Setenv("HTTP_PROXY", "http://proxy.example:8080")
-	t.Setenv("NO_PROXY", "")
-	for _, loopback := range []string{"http://127.0.0.1:8080/api/profile", "http://localhost:8080/api/profile"} {
-		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, loopback, http.NoBody)
+		resp, err := client.Do(req)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("loopback %s failed: %v", raw, err)
 		}
-		if p, err := api.ProxyFromEnv(r); err != nil || p != nil {
-			t.Fatalf("loopback %s should bypass proxy, got (%v, %v)", loopback, p, err)
+		_ = resp.Body.Close()
+		if called {
+			t.Fatalf("proxy callback invoked for loopback %s", raw)
 		}
 	}
 }
@@ -263,12 +242,23 @@ func TestParseProfileValidationAndSafety(t *testing.T) {
 		t.Fatalf("null in article tags got %v, want profile.articles[0].tags[1] error", err)
 	}
 
-	// Control characters rejected in validated string fields.
+	// Control characters rejected in validated string fields and JSON object keys.
 	ctrlDoc := syntheticProfileMap()
 	ctrlMeta, _ := ctrlDoc["metadata"].(map[string]any)
 	ctrlMeta["name"] = "Alex\x1b]52;c;bad\x07"
 	if _, err := api.ParseProfile(mustMarshal(t, ctrlDoc)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
 		t.Fatalf("control char got %v", err)
+	}
+	ctrlKeyDoc := syntheticProfileMap()
+	ctrlKeyDoc["bad\x1b[2Jkey"] = "value"
+	if _, err := api.ParseProfile(mustMarshal(t, ctrlKeyDoc)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
+		t.Fatalf("control char in object key got %v", err)
+	}
+	ctrlNestedKeyDoc := syntheticProfileMap()
+	ctrlNestedMeta, _ := ctrlNestedKeyDoc["metadata"].(map[string]any)
+	ctrlNestedMeta["bad\u202ekey"] = "value"
+	if _, err := api.ParseProfile(mustMarshal(t, ctrlNestedKeyDoc)); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
+		t.Fatalf("bidi control in nested object key got %v", err)
 	}
 
 	// Extra fields pass through in Raw and struct Extra.
@@ -299,31 +289,14 @@ func TestParseMarkdown(t *testing.T) {
 	if _, err := api.ParseMarkdown([]byte("# Title\n\nBad \u202e text")); err == nil || !strings.Contains(err.Error(), "terminal control characters") {
 		t.Fatalf("bidi got %v", err)
 	}
+	for _, r := range []rune{'\u2028', '\u2029'} {
+		if _, err := api.ParseMarkdown([]byte("# Title\n\nline" + string(r) + "break\n")); err == nil {
+			t.Errorf("ParseMarkdown accepted %U", r)
+		}
+	}
 	got, err := api.ParseMarkdown([]byte("# Title\n\nBody.\n"))
 	if err != nil || got != "# Title\n\nBody.\n" {
 		t.Fatalf("valid markdown got (%q, %v)", got, err)
-	}
-}
-
-func TestUnicodeLineSeparatorControls(t *testing.T) {
-	t.Parallel()
-	for _, r := range []rune{'\u2028', '\u2029'} {
-		s := "line" + string(r) + "break"
-		if !textguard.IsControlRune(r) {
-			t.Errorf("IsControlRune(%U) = false, want true", r)
-		}
-		if !textguard.HasControlChars(s) {
-			t.Errorf("HasControlChars(%q) = false, want true", s)
-		}
-		if escaped := textguard.EscapeControlChars(s); strings.ContainsRune(escaped, r) {
-			t.Errorf("EscapeControlChars(%q) kept raw %U: %q", s, r, escaped)
-		}
-		if escapedJSON := string(textguard.EscapeJSONControls([]byte(`"` + s + `"`))); strings.ContainsRune(escapedJSON, r) {
-			t.Errorf("EscapeJSONControls(%q) kept raw %U: %q", s, r, escapedJSON)
-		}
-		if _, err := api.ParseMarkdown([]byte("# Title\n\n" + s + "\n")); err == nil {
-			t.Errorf("ParseMarkdown accepted %U", r)
-		}
 	}
 }
 
@@ -358,6 +331,38 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 		case "/big":
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(bytes.Repeat([]byte("a"), api.MaxBytes+1))
+		case "/gzip-ok":
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			gz := gzip.NewWriter(w)
+			_, _ = gz.Write([]byte(`{"ok":true}`))
+			_ = gz.Close()
+		case "/gzip-bomb":
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			gz := gzip.NewWriter(w)
+			chunk := bytes.Repeat([]byte("a"), 64*1024)
+			for written := 0; written <= api.MaxBytes; written += len(chunk) {
+				_, _ = gz.Write(chunk)
+			}
+			_ = gz.Close()
+		case "/gzip-wire-over":
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			var emptyMember bytes.Buffer
+			gz := gzip.NewWriter(&emptyMember)
+			_ = gz.Close()
+			member := emptyMember.Bytes()
+			batch := bytes.Repeat(member, 4096)
+			for written := 0; written <= api.MaxBytes; written += len(batch) {
+				if _, err := w.Write(batch); err != nil {
+					return
+				}
+			}
+		case "/bad-encoding":
+			w.Header().Set("Content-Encoding", "br")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
 		case "/err500":
 			w.WriteHeader(http.StatusInternalServerError)
 		case "/ok":
@@ -385,6 +390,18 @@ func TestDownloadRedirectsBoundsAndErrors(t *testing.T) {
 	}
 	if _, err := client.Download(t.Context(), srv.URL+"/big", "application/json"); err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("oversized body got %v", err)
+	}
+	if gzData, err := client.Download(t.Context(), srv.URL+"/gzip-ok", "application/json"); err != nil || string(gzData) != `{"ok":true}` {
+		t.Fatalf("valid gzip body got (%q, %v)", gzData, err)
+	}
+	if _, err := client.Download(t.Context(), srv.URL+"/gzip-bomb", "application/json"); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("gzip decompressed bomb got %v", err)
+	}
+	if _, err := client.Download(t.Context(), srv.URL+"/gzip-wire-over", "application/json"); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("gzip wire-over body got %v", err)
+	}
+	if _, err := client.Download(t.Context(), srv.URL+"/bad-encoding", "application/json"); err == nil {
+		t.Fatal("unsupported Content-Encoding unexpectedly succeeded")
 	}
 	if _, err := client.Download(t.Context(), srv.URL+"/err500", "application/json"); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("500 got %v", err)
@@ -533,8 +550,8 @@ func TestParseNewsLoadersAndRawSlice(t *testing.T) {
 
 	client := api.NewClient(srv.URL+"/api/profile", api.Timeout, "7.0.0")
 	t.Cleanup(client.Close)
-	if p, err := client.LoadProfile(t.Context()); err != nil || p.Metadata.Name != "Alex Example" {
-		t.Fatalf("LoadProfile got (%+v, %v)", p, err)
+	if p, err := client.LoadProfileSections(t.Context(), api.SectionAll); err != nil || p.Metadata.Name != "Alex Example" {
+		t.Fatalf("LoadProfileSections got (%+v, %v)", p, err)
 	}
 	if n, err := client.LoadNews(t.Context()); err != nil || len(n.Editions) != 1 {
 		t.Fatalf("LoadNews got (%+v, %v)", n, err)
@@ -660,8 +677,60 @@ func TestParseProfileSectionsAndNewsMarkdown(t *testing.T) {
 			},
 		},
 	}
-	if _, err := api.ParseNews(mustMarshal(t, nullCats)); err == nil || !strings.Contains(err.Error(), "categories[1]") {
-		t.Fatalf("ParseNews null in categories got %v, want categories[1] error", err)
+	if _, err := api.ParseNews(mustMarshal(t, nullCats)); err == nil || !strings.Contains(err.Error(), "news.editions[0].items[0].categories[1]") {
+		t.Fatalf("ParseNews null in categories got %v, want news.editions[0].items[0].categories[1] error", err)
+	}
+
+	// Second array elements must report index [1], not [0], across all strictObjectUnmarshaler types.
+	twoItemsMissing := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug": "2026-12-23", "date": "2026-12-23", "title": "Dec 23",
+				"url": "https://example.test/news/2026-12-23/",
+				"items": []any{
+					map[string]any{"title": "Good", "url": "https://a.example", "domain": "a.example", "description": "d"},
+					map[string]any{"title": "Bad", "url": "https://b.example", "domain": "b.example"},
+				},
+			},
+		},
+	}
+	if _, err := api.ParseNews(mustMarshal(t, twoItemsMissing)); err == nil || !strings.Contains(err.Error(), "news.editions[0].items[1].description") {
+		t.Fatalf("ParseNews items[1] missing field got %v, want items[1].description", err)
+	}
+	twoItemsNonObj := map[string]any{
+		"url": "https://example.test/news/",
+		"editions": []any{
+			map[string]any{
+				"slug": "2026-12-23", "date": "2026-12-23", "title": "Dec 23",
+				"url": "https://example.test/news/2026-12-23/",
+				"items": []any{
+					map[string]any{"title": "Good", "url": "https://a.example", "domain": "a.example", "description": "d"},
+					"not-an-object",
+				},
+			},
+		},
+	}
+	if _, err := api.ParseNews(mustMarshal(t, twoItemsNonObj)); err == nil || !strings.Contains(err.Error(), "news.editions[0].items[1]") {
+		t.Fatalf("ParseNews items[1] non-object got %v, want items[1]", err)
+	}
+	badSocial := syntheticProfileMap()
+	badSocialMeta, _ := badSocial["metadata"].(map[string]any)
+	badSocialMeta["socials"] = []any{
+		map[string]any{"name": "Code", "url": "https://code.example"},
+		map[string]any{"name": "Docs", "url": 123},
+	}
+	if _, err := api.ParseProfileSections(mustMarshal(t, badSocial), api.SectionMetadata); err == nil || !strings.Contains(err.Error(), "profile.metadata.socials[1].url") {
+		t.Fatalf("ParseProfile socials[1] wrong type got %v, want socials[1].url", err)
+	}
+	badThesisLink := syntheticProfileMap()
+	badThesis, _ := badThesisLink["thesis"].(map[string]any)
+	badThesis["links"] = []any{
+		map[string]any{"label": "PDF", "url": "https://example.test/pdf"},
+		map[string]any{"label": "Code"},
+	}
+	if _, err := api.ParseProfileSections(mustMarshal(t, badThesisLink), api.SectionThesis); err == nil || !strings.Contains(err.Error(), "profile.thesis.links[1].url") {
+		t.Fatalf("ParseProfile thesis.links[1] missing url got %v, want thesis.links[1].url", err)
 	}
 
 	// NewsMarkdownURL enforces same-origin safety and validates fallback slugs.
@@ -702,59 +771,6 @@ func TestParseProfileSectionsAndNewsMarkdown(t *testing.T) {
 	md, err := client.LoadNewsMarkdown(t.Context(), api.NewsEdition{Slug: "2026-12-23", MarkdownURL: srv.URL + "/news/2026-12-23.md"})
 	if err != nil || !strings.HasPrefix(md, "# News:") {
 		t.Fatalf("LoadNewsMarkdown got (%q, %v)", md, err)
-	}
-}
-
-func TestProxyEdgeCasesAndControlEscaping(t *testing.T) {
-	if p, err := api.ProxyFromEnv(nil); p != nil || err != nil {
-		t.Fatalf("ProxyFromEnv(nil) = (%v, %v)", p, err)
-	}
-	t.Setenv("HTTP_PROXY", "")
-	t.Setenv("http_proxy", "")
-	t.Setenv("HTTPS_PROXY", "https://proxy.example:8443")
-	t.Setenv("ALL_PROXY", "socks5://all.example:1080")
-	t.Setenv("NO_PROXY", "[2001:db8::1]:8443,example.com:443,other.test:8080")
-
-	reqHTTPS, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://target.test/x", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := api.ProxyFromEnv(reqHTTPS); err != nil || p == nil || p.String() != "https://proxy.example:8443" {
-		t.Fatalf("HTTPS_PROXY got (%v, %v)", p, err)
-	}
-	reqBypassPort, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/x", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := api.ProxyFromEnv(reqBypassPort); err != nil || p != nil {
-		t.Fatalf("NO_PROXY port match got (%v, %v)", p, err)
-	}
-	reqIPv6, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://[2001:db8::1]:8443/x", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := api.ProxyFromEnv(reqIPv6); err != nil || p != nil {
-		t.Fatalf("NO_PROXY IPv6 match got (%v, %v)", p, err)
-	}
-	reqOtherPort, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://other.test/x", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := api.ProxyFromEnv(reqOtherPort); err != nil || p == nil || p.String() != "socks5://all.example:1080" {
-		t.Fatalf("ALL_PROXY fallback got (%v, %v)", p, err)
-	}
-	t.Setenv("NO_PROXY", "*")
-	if p, err := api.ProxyFromEnv(reqHTTPS); err != nil || p != nil {
-		t.Fatalf("NO_PROXY=* got (%v, %v)", p, err)
-	}
-
-	esc := textguard.EscapeControlChars("a\r\nb\rc\xff\x1b\u202e")
-	if !strings.Contains(esc, "a\r\nb") || !strings.Contains(esc, `\r`) || !strings.Contains(esc, `\xff`) || !strings.Contains(esc, `\x1b`) || !strings.Contains(esc, `\u202e`) {
-		t.Fatalf("EscapeControlChars = %q", esc)
-	}
-	jsonEsc := string(textguard.EscapeJSONControls([]byte("a\r\nb\rc\x7f")))
-	if !strings.Contains(jsonEsc, "a\r\nb") || !strings.Contains(jsonEsc, `\u000d`) || !strings.Contains(jsonEsc, `\u007f`) {
-		t.Fatalf("EscapeJSONControls = %q", jsonEsc)
 	}
 }
 
@@ -801,66 +817,60 @@ func (r *trackingReadCloser) Close() error {
 }
 
 func TestInvalidSchemeProxyAndDNSTimeout(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
 
 	// Invalid-scheme proxy matching target host:port must not bypass IP pinning.
-	t.Setenv("HTTP_PROXY", "ftp://"+srv.Listener.Addr().String())
-	t.Setenv("http_proxy", "")
-	t.Setenv("HTTPS_PROXY", "")
-	t.Setenv("ALL_PROXY", "")
-	t.Setenv("NO_PROXY", "*")
-	strictClient := newTestHTTPClient(t, api.Timeout, false)
+	ftpURL, err := url.Parse("ftp://user:synth-pass@" + srv.Listener.Addr().String()) // betterleaks:allow (synthetic credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ftpClient := newTestHTTPClientWithProxy(t, api.Timeout, false, func(*http.Request) (*url.URL, error) {
+		return ftpURL, nil
+	})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/profile", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp, err := strictClient.Do(req); err == nil {
+	if resp, err := ftpClient.Do(req); err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("invalid-scheme proxy bypassed IP pinning")
 	} else if !strings.Contains(err.Error(), "non-public IP") {
-		t.Fatalf("unexpected error for invalid-scheme proxy: %v", err)
+		t.Fatalf("unexpected error for invalid-scheme proxy on loopback target: %v", err)
 	}
 
-	// Transport.RoundTrip closes req.Body when ProxyFromEnv fails.
-	t.Setenv("NO_PROXY", "")
+	// Transport.RoundTrip rejects invalid-scheme proxies without leaking credentials and closes req.Body.
 	tracked := &trackingReadCloser{Reader: strings.NewReader("{}")}
 	badProxyReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.test/api/profile", tracked)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := api.NewTransport(api.Timeout, false)
+	tr := api.NewTransportWithProxy(api.Timeout, false, func(*http.Request) (*url.URL, error) {
+		return ftpURL, nil
+	})
 	t.Cleanup(tr.CloseIdleConnections)
 	if resp, err := tr.RoundTrip(badProxyReq); err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("invalid proxy URL unexpectedly succeeded")
+	} else if strings.Contains(err.Error(), "synth-pass") {
+		t.Fatalf("proxy error leaked credential: %v", err)
 	}
 	if !tracked.closed {
-		t.Fatal("Transport.RoundTrip did not close req.Body on ProxyFromEnv error")
+		t.Fatal("Transport.RoundTrip did not close req.Body on proxy error")
 	}
 
-	// Valid HTTP_PROXY ignored via NO_PROXY=* or mismatched scheme must not bypass IP pinning.
-	t.Setenv("HTTP_PROXY", "http://"+srv.Listener.Addr().String())
-	t.Setenv("NO_PROXY", "*")
-	if resp, err := strictClient.Do(req); err == nil {
+	// Direct dial (nil proxy) must never bypass IP pinning.
+	noProxyClient := newTestHTTPClientWithProxy(t, api.Timeout, false, func(*http.Request) (*url.URL, error) {
+		return nil, nil //nolint:nilnil // http.Transport.Proxy contract uses (nil, nil) for direct connections
+	})
+	if resp, err := noProxyClient.Do(req); err == nil {
 		_ = resp.Body.Close()
-		t.Fatal("NO_PROXY=* direct dial bypassed IP pinning via HTTP_PROXY match")
+		t.Fatal("direct dial bypassed IP pinning")
 	} else if !strings.Contains(err.Error(), "non-public IP") {
-		t.Fatalf("unexpected error for NO_PROXY=* bypass: %v", err)
-	}
-
-	t.Setenv("NO_PROXY", "")
-	httpsReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+srv.Listener.Addr().String()+"/api/profile", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp, err := strictClient.Do(httpsReq); err == nil {
-		_ = resp.Body.Close()
-		t.Fatal("HTTPS direct dial bypassed IP pinning via HTTP_PROXY match")
-	} else if !strings.Contains(err.Error(), "non-public IP") {
-		t.Fatalf("unexpected error for HTTPS scheme-mismatch bypass: %v", err)
+		t.Fatalf("unexpected error for direct dial: %v", err)
 	}
 
 	// Selected HTTP proxy is dialed even when allowLoopback is false.
@@ -870,13 +880,16 @@ func TestInvalidSchemeProxyAndDNSTimeout(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(proxySrv.Close)
-	t.Setenv("HTTP_PROXY", proxySrv.URL)
-	t.Setenv("NO_PROXY", "")
+	parsedProxy, err := url.Parse(proxySrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxiedClient := newTestHTTPClientWithProxy(t, api.Timeout, false, http.ProxyURL(parsedProxy))
 	extReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.test/api/profile", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := strictClient.Do(extReq)
+	resp, err := proxiedClient.Do(extReq)
 	if err != nil {
 		t.Fatalf("proxied request failed: %v", err)
 	}
@@ -886,8 +899,6 @@ func TestInvalidSchemeProxyAndDNSTimeout(t *testing.T) {
 	}
 
 	// Expired context during hostname resolution preserves typed timeout error.
-	t.Setenv("NO_PROXY", "")
-	t.Setenv("HTTP_PROXY", "")
 	expiredCtx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	client := api.NewClient("https://example.invalid/api/profile", api.Timeout, "7.0.0")

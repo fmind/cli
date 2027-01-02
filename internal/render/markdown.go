@@ -20,19 +20,6 @@ import (
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
-var codeKeywords = map[string]bool{
-	"as": true, "async": true, "await": true, "break": true, "case": true,
-	"chan": true, "class": true, "const": true, "continue": true, "def": true,
-	"default": true, "defer": true, "elif": true, "else": true, "except": true,
-	"export": true, "false": true, "False": true, "finally": true, "for": true,
-	"from": true, "func": true, "go": true, "if": true, "import": true, "in": true,
-	"interface": true, "is": true, "lambda": true, "let": true, "map": true,
-	"none": true, "None": true, "nil": true, "not": true, "or": true, "package": true,
-	"pass": true, "raise": true, "range": true, "return": true, "select": true,
-	"struct": true, "switch": true, "true": true, "True": true, "try": true,
-	"type": true, "var": true, "while": true, "with": true, "yield": true,
-}
-
 func renderMarkdown(source string, opts Options) (string, error) {
 	limit := effectiveMaxBytes(opts.MaxBytes)
 	scanBudget := limit
@@ -317,62 +304,8 @@ func (r *mdRenderer) renderCodeLines(node ast.Node, prefix string) {
 		}
 		seg := lines.At(i)
 		line := strings.TrimRight(string(seg.Value(r.src)), "\r\n")
-		if r.colored {
-			var ok bool
-			line, ok = highlightCodeLine(line, max(0, r.budget-r.out.Len()))
-			if !ok {
-				r.overflow = true
-				return
-			}
-		}
 		r.writeString(prefix + "  " + line + "\n")
 	}
-}
-
-// highlightCodeLine applies standard ANSI blue (\x1b[34m) to language keywords within limit bytes,
-// avoiding bright 256/truecolor slots so light and dark terminals stay readable.
-func highlightCodeLine(line string, limit int) (string, bool) {
-	var b strings.Builder
-	b.Grow(min(len(line), limit))
-	write := func(s string) bool {
-		if b.Len()+len(s) > limit {
-			return false
-		}
-		b.WriteString(s)
-		return true
-	}
-	for i := 0; i < len(line); {
-		if isIdentStart(line[i]) {
-			start := i
-			i++
-			for i < len(line) && isIdentPart(line[i]) {
-				i++
-			}
-			word := line[start:i]
-			if codeKeywords[word] {
-				if !write(ansiBlue + word + ansiReset) {
-					return "", false
-				}
-			} else if !write(word) {
-				return "", false
-			}
-			continue
-		}
-		if b.Len()+1 > limit {
-			return "", false
-		}
-		b.WriteByte(line[i])
-		i++
-	}
-	return b.String(), true
-}
-
-func isIdentStart(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
-}
-
-func isIdentPart(b byte) bool {
-	return isIdentStart(b) || (b >= '0' && b <= '9')
 }
 
 func (r *mdRenderer) writePrefixedLines(content, prefix string) {

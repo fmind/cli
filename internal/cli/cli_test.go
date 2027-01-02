@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/fmind/cli/v9/internal/cli"
@@ -147,11 +148,26 @@ func TestVersionAndHelpContracts(t *testing.T) {
 		{"mcp"},
 	} {
 		code, out, errOut = runCLI(t, append(sec, "-h")...)
-		if code != 0 || errOut != "" || !strings.Contains(out, "Examples:") {
-			t.Fatalf("%v -h missing Examples: (%d, %q, %q)", sec, code, out, errOut)
+		if code != 0 || errOut != "" || strings.TrimSpace(out) == "" {
+			t.Fatalf("%v -h failed: (%d, %q, %q)", sec, code, out, errOut)
 		}
 		if strings.Contains(out, "--version") {
 			t.Fatalf("%v -h must not advertise root --version:\n%s", sec, out)
+		}
+	}
+	for _, withExamples := range [][]string{
+		{"articles"},
+		{"articles", "list"},
+		{"articles", "read"},
+		{"read"},
+		{"news"},
+		{"news", "list"},
+		{"news", "read"},
+		{"mcp"},
+	} {
+		code, out, errOut = runCLI(t, append(withExamples, "-h")...)
+		if code != 0 || errOut != "" || !strings.Contains(out, "Examples:") {
+			t.Fatalf("%v -h missing Examples: (%d, %q, %q)", withExamples, code, out, errOut)
 		}
 	}
 	_, mcpHelp, _ := runCLI(t, "mcp", "--help")
@@ -347,15 +363,18 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		t.Fatalf("read missing --json got (%d, %q, %q)", code, out, errOut)
 	}
 
-	// Query filtering via -q / --query on articles and articles list; positional args rejected.
+	// Query filtering via -q / --query on articles and articles list (trimmed --tag); positional args rejected.
 	for _, args := range [][]string{
-		{"--no-color", "articles", "-q", "llm older", "--tag", "LLM"},
+		{"--no-color", "articles", "-q", "llm older", "--tag", " LLM "},
 		{"--no-color", "articles", "list", "--query", "llm older", "--tag", "LLM"},
 	} {
 		code, out, errOut = runCLI(t, args...)
 		if code != 0 || !strings.Contains(out, "Older") || strings.Contains(out, "Newer") || errOut != "" {
 			t.Fatalf("%v got (%d, %q, %q)", args, code, out, errOut)
 		}
+	}
+	if c, o, e := runCLI(t, "read"); c != 2 || o != "" || !strings.Contains(e, "missing <slug> argument") {
+		t.Fatalf("read with 0 args got (%d, %q, %q), want missing <slug> argument", c, o, e)
 	}
 	if c, o, e := runCLI(t, "articles", "unexpected-positional"); c != 2 || o != "" || !strings.HasPrefix(e, "fmind: ") {
 		t.Fatalf("articles positional got (%d, %q, %q), want exit 2", c, o, e)
@@ -553,15 +572,35 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		}))
 		t.Cleanup(partialSrv.Close)
 
-		// CLI --profile-url overrides FMIND_PROFILE_URL on both root and subcommands.
+		// CLI --profile-url overrides FMIND_PROFILE_URL on root, parent, and nested subcommands.
 		t.Setenv("FMIND_PROFILE_URL", "http://127.0.0.1:1/api/profile")
+		goodURL := partialSrv.URL + "/api/profile"
 		for _, args := range [][]string{
-			{"--profile-url", partialSrv.URL + "/api/profile", "--no-color", "whoami"},
-			{"hire", "--profile-url", partialSrv.URL + "/api/profile", "--no-color"},
-			{"read", "newer", "--raw", "--profile-url", partialSrv.URL + "/api/profile"},
+			{"--profile-url", goodURL, "--no-color", "whoami"},
+			{"hire", "--profile-url", goodURL, "--no-color"},
+			{"read", "newer", "--raw", "--profile-url", goodURL},
+			{"--profile-url", goodURL, "--no-color", "articles", "list"},
+			{"--profile-url", goodURL, "--no-color", "articles", "read", "newer", "--raw"},
+			{"--profile-url", goodURL, "--no-color", "articles", "tags"},
+			{"--profile-url", "ftp://root-bad", "articles", "--profile-url", goodURL, "--no-color", "list"},
+			{"--profile-url", "ftp://root-bad", "articles", "read", "newer", "--raw", "--profile-url", goodURL},
+			{"--profile-url", "ftp://root-bad", "articles", "--profile-url", "ftp://parent-bad", "list", "--profile-url", goodURL, "--no-color"},
 		} {
 			if c, o, e := runCLI(t, args...); c != 0 || strings.TrimSpace(o) == "" || e != "" {
 				t.Errorf("%v failed despite unrequested corrupt papers: (%d, %q, %q)", args, c, o, e)
+			}
+		}
+		newsGoodURL := srv.URL + "/api/profile"
+		for _, args := range [][]string{
+			{"--profile-url", newsGoodURL, "--no-color", "news", "list"},
+			{"--profile-url", newsGoodURL, "--no-color", "news", "read", "2024-08-16", "--raw"},
+			{"--profile-url", newsGoodURL, "--no-color", "news", "categories"},
+			{"--profile-url", newsGoodURL, "--no-color", "news", "mediums"},
+			{"--profile-url", "ftp://root-bad", "news", "--profile-url", newsGoodURL, "--no-color", "categories"},
+			{"--profile-url", "ftp://root-bad", "news", "read", "2024-08-16", "--raw", "--profile-url", newsGoodURL},
+		} {
+			if c, o, e := runCLI(t, args...); c != 0 || strings.TrimSpace(o) == "" || e != "" {
+				t.Errorf("%v failed under FMIND_PROFILE_URL override: (%d, %q, %q)", args, c, o, e)
 			}
 		}
 		for _, args := range [][]string{
@@ -580,6 +619,10 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		if c, o, e := runCLI(t, "whoami", "--profile-url", "ftp://bad", "--json"); c != 2 || o != "" || !strings.Contains(e, `"error_code":"usage_error"`) {
 			t.Fatalf("invalid --profile-url --json got (%d, %q, %q), want usage_error exit 2", c, o, e)
 		}
+		// Empty published tags list returns a clean empty hint rather than dangling "Choose one of: ".
+		if c, o, e := runCLI(t, "articles", "--tag", "Missing", "--profile-url", partialSrv.URL+"/api/profile"); c != 1 || o != "" || !strings.Contains(e, "No tag values published.") {
+			t.Fatalf("empty tags list hint got (%d, %q, %q)", c, o, e)
+		}
 	})
 
 	// Projects text mode displays open-source and video series entries without a limit footer.
@@ -588,7 +631,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		t.Fatalf("projects text output unexpected: (%d, %q, %q)", code, out, errOut)
 	}
 
-	// Prescan regression checks matching urfave/cli/v3 flag parsing.
+	// Flag-parsing error envelope checks matching urfave/cli/v3 parsed state.
 	for _, tc := range []struct {
 		name     string
 		args     []string
@@ -600,6 +643,7 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"single-dash -q consumes --json", []string{"articles", "list", "-q", "--json", "--unknown-flag"}, false, "fmind: "},
 		{"subcommand --json with unknown flag", []string{"articles", "--json", "--unknown-flag"}, true, "usage_error"},
 		{"subcommand --json with bad limit syntax", []string{"articles", "--json", "--limit=abc"}, true, "usage_error"},
+		{"root --json before unknown flag and mcp", []string{"--json", "--unknown-flag", "mcp"}, true, "usage_error"},
 		{"root --json with mcp --json", []string{"--json", "mcp", "--json"}, false, "fmind: "},
 		{"root --json with mcp unknown flag", []string{"--json", "mcp", "--unknown-flag"}, false, "fmind: "},
 		{"root --json=false rejected on mcp", []string{"--json=false", "mcp"}, false, "fmind: "},
@@ -611,8 +655,6 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"root --timeout rejected on --version", []string{"--timeout=5s", "--version"}, false, "fmind: "},
 		{"unknown arg before completion keeps JSON", []string{"--json", "bogus", "completion", "--unknown"}, true, "usage_error"},
 		{"unknown arg before mcp keeps JSON", []string{"--json", "bogus", "mcp"}, true, "usage_error"},
-		{"unknown arg before --json uses JSON", []string{"bogus", "--json"}, true, "usage_error"},
-		{"unknown arg before --json and bad flag uses JSON", []string{"bogus", "--json", "--unknown"}, true, "usage_error"},
 		{"root --no-color rejected on mcp", []string{"--no-color", "mcp"}, false, "fmind: "},
 		{"root --color rejected on mcp", []string{"--color=always", "mcp"}, false, "fmind: "},
 		{"root --json rejected on completion", []string{"--json", "completion", "bash"}, false, "fmind: "},
@@ -621,10 +663,8 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		{"root --timeout rejected on completion", []string{"--timeout=5s", "completion", "bash"}, false, "fmind: "},
 		{"root --json rejected on completion without shell", []string{"--json", "completion"}, false, "fmind: "},
 		{"nested news read --json unknown flag", []string{"news", "read", "--json", "--unknown-flag"}, true, "usage_error"},
-		{"nested news read --category --json emits JSON error", []string{"news", "read", "--category", "--json"}, true, "usage_error"},
-		{"nested news read --limit --json emits JSON error", []string{"news", "read", "--limit", "--json"}, true, "usage_error"},
-		{"nested --json news read --category --json=false uses text", []string{"--json", "news", "read", "--category", "--json=false"}, false, "fmind: "},
-		{"nested articles read --tag --json emits JSON error", []string{"articles", "read", "--tag", "--json"}, true, "usage_error"},
+		{"nested --json news read unknown category", []string{"--json", "news", "read", "--category", "agents"}, true, "usage_error"},
+		{"nested --json articles read unknown tag", []string{"--json", "articles", "read", "--tag", "Agent"}, true, "usage_error"},
 		{"nested news --profile-url consumes --json", []string{"news", "--profile-url", "--json", "--unknown-flag"}, false, "fmind: "},
 	} {
 		code, out, errOut = runCLI(t, tc.args...)
@@ -657,5 +697,24 @@ func TestSignalExitCodes(t *testing.T) {
 	cancel2(cli.ErrSIGTERM)
 	if code := cli.Run(ctx2, []string{"fmind", "whoami"}, &out, &errBuf, "9.0.0"); code != 143 {
 		t.Fatalf("SIGTERM exit = %d, want 143", code)
+	}
+}
+
+type epipeWriter struct{}
+
+func (epipeWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+func TestBrokenPipeOutputExitsZero(t *testing.T) {
+	srv := syntheticSite(t)
+	t.Setenv("FMIND_PROFILE_URL", srv.URL+"/api/profile")
+	for _, args := range [][]string{
+		{"fmind", "--version"},
+		{"fmind", "--no-color", "whoami"},
+		{"fmind", "whoami", "--json"},
+	} {
+		var errBuf bytes.Buffer
+		if code := cli.Run(t.Context(), args, epipeWriter{}, &errBuf, "9.0.0"); code != 0 || errBuf.Len() != 0 {
+			t.Errorf("%v on EPIPE got (code=%d, stderr=%q), want (0, empty)", args, code, errBuf.String())
+		}
 	}
 }

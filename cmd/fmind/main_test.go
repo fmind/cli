@@ -149,8 +149,8 @@ func TestCLIBinary(t *testing.T) {
 	}
 
 	if runtime.GOOS != "windows" {
-		// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
-		pipeCmd := exec.CommandContext(t.Context(), bin, "--help")
+		// Broken stdout pipe (EPIPE) exits 0 without stderr noise on real writeOut paths.
+		pipeCmd := exec.CommandContext(t.Context(), bin, "--version")
 		pipeCmd.Env = cleanBinEnv(t)
 		pr, pw, err := os.Pipe()
 		if err != nil {
