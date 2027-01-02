@@ -8,18 +8,33 @@ Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal gu
 
 ## Overview
 
-| Status        | ID                                                                                                              | Title                                                                           | Source                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
-| [implemented] | [SAFE-BOUNDS](#safe-bounds-oversized-responses-and-overly-deep-json-fail-closed-at-documented-bounds)           | Oversized responses and overly deep JSON fail closed at documented bounds       | [`claim_safety_test.go`](../claim_safety_test.go) |
-| [implemented] | [SAFE-ORIGIN](#safe-origin-upstream-origin-failures-report-a-clean-error-without-tracebacks)                    | Upstream origin failures report a clean error without tracebacks                | [`claim_safety_test.go`](../claim_safety_test.go) |
-| [implemented] | [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets)  | Invalid or credentialed origin URLs fail offline without leaking secrets        | [`claim_safety_test.go`](../claim_safety_test.go) |
-| [implemented] | [SAFE-REDIRECT](#safe-redirect-http-redirects-follow-safe-hops-and-block-unsafe-or-excessive-targets)           | HTTP redirects follow safe hops and block unsafe or excessive targets           | [`claim_safety_test.go`](../claim_safety_test.go) |
-| [implemented] | [SAFE-TERMINAL](#safe-terminal-terminal-control-sequences-are-rejected-in-prose-and-escaped-in-json-and-errors) | Terminal control sequences are rejected in prose and escaped in JSON and errors | [`claim_safety_test.go`](../claim_safety_test.go) |
-| [implemented] | [SAFE-USAGE](#safe-usage-invalid-cli-usage-fails-offline-without-writing-to-stdout)                             | Invalid CLI usage fails offline without writing to stdout                       | [`claim_safety_test.go`](../claim_safety_test.go) |
+| Status        | ID                                                                                                              | Title                                                                           | Source                                                                        |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [implemented] | [SAFE-BOUNDS](#safe-bounds-oversized-responses-and-deep-json-fail-closed)                                       | Oversized responses and deep JSON fail closed                                   | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeBounds`)     |
+| [implemented] | [SAFE-ORIGIN](#safe-origin-upstream-origin-failures-report-clean-errors-without-tracebacks)                     | Upstream origin failures report clean errors without tracebacks                 | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeOrigin`)     |
+| [implemented] | [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets)  | Invalid or credentialed origin URLs fail offline without leaking secrets        | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeProfileURL`) |
+| [implemented] | [SAFE-REDIRECT](#safe-redirect-http-redirects-follow-safe-hops-and-block-unsafe-targets)                        | HTTP redirects follow safe hops and block unsafe targets                        | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeRedirect`)   |
+| [implemented] | [SAFE-TERMINAL](#safe-terminal-terminal-control-sequences-are-rejected-in-prose-and-escaped-in-json-and-errors) | Terminal control sequences are rejected in prose and escaped in JSON and errors | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeTerminal`)   |
+| [implemented] | [SAFE-USAGE](#safe-usage-invalid-cli-usage-fails-offline-without-writing-to-stdout)                             | Invalid CLI usage fails offline without writing to stdout                       | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeUsage`)      |
 
-## SAFE-BOUNDS: Oversized responses and overly deep JSON fail closed at documented bounds
+## Dependencies
 
-Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single fmind: stderr line.
+```mermaid
+flowchart LR
+  accTitle: Safety Dependencies
+  accDescr: Local claim dependencies and direct external prerequisites.
+  SAFE_BOUNDS["SAFE-BOUNDS"]
+  SAFE_ORIGIN["SAFE-ORIGIN"]
+  SAFE_PROFILE_URL["SAFE-PROFILE-URL"]
+  SAFE_REDIRECT["SAFE-REDIRECT"]
+  SAFE_BOUNDS --> SAFE_ORIGIN
+  SAFE_ORIGIN --> SAFE_PROFILE_URL
+  SAFE_REDIRECT --> SAFE_PROFILE_URL
+```
+
+## SAFE-BOUNDS: Oversized responses and deep JSON fail closed
+
+Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single-line stderr error (fmind: in text mode or a JSON error envelope under --json).
 
 Steps:
 
@@ -32,9 +47,14 @@ Records:
 - `max_json_nesting_depth`: `32`
 - `rejected_exit_code`: `1`
 
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `cli` `security`
+Metadata:
 
-## SAFE-ORIGIN: Upstream origin failures report a clean error without tracebacks
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeBounds`)
+- Requires: [SAFE-ORIGIN](#safe-origin-upstream-origin-failures-report-clean-errors-without-tracebacks)
+- Tags: `cli` `security`
+
+## SAFE-ORIGIN: Upstream origin failures report clean errors without tracebacks
 
 HTTP errors, malformed JSON, missing required fields, HTML served instead of Markdown, and unreachable origins exit with code 1, empty stdout, and a single fmind: stderr line.
 
@@ -46,7 +66,12 @@ HTTP errors, malformed JSON, missing required fields, HTML served instead of Mar
 | missing-fields | `missing-fields` | [implemented] |
 | unreachable    | `unreachable`    | [implemented] |
 
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `cli` `security`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeOrigin`)
+- Requires: [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets)
+- Tags: `cli` `security`
 
 ## SAFE-PROFILE-URL: Invalid or credentialed origin URLs fail offline without leaking secrets
 
@@ -57,24 +82,40 @@ Non-HTTP schemes and --profile-url / FMIND_PROFILE_URL values containing userinf
 | credentialed   | `credentialed`   | [implemented] |
 | invalid-scheme | `invalid-scheme` | [implemented] |
 
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `cli` `security`
+Steps:
 
-## SAFE-REDIRECT: HTTP redirects follow safe hops and block unsafe or excessive targets
+- [x] boundary: CLI
+  - [x] reject: invalid or credentialed origin URL exits 2 without leaking credentials
+
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeProfileURL`)
+- Tags: `cli` `security`
+- Diagrams: [System](diagrams/system.md)
+
+## SAFE-REDIRECT: HTTP redirects follow safe hops and block unsafe targets
 
 Safe same-origin redirects succeed up to the hop cap, while excess hops, ftp://, file://, and credentialed redirect targets fail closed with one stderr line and no leaked userinfo.
 
 Steps:
 
 - [x] Follow a safe same-origin redirect chain at the maximum hop limit
-- [x] Reject a redirect chain that exceeds the hop cap
-- [x] Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo
+- [x] boundary: Origin API & MCP
+  - [x] reject: blocks excess redirect hops, non-HTTP schemes, cross-origin, and credentialed redirects
 
 Records:
 
 - `max_redirect_hops`: `3`
 - `rejected_exit_code`: `1`
 
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `security`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeRedirect`)
+- Requires: [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets)
+- Tags: `security`
+- Diagrams: [System](diagrams/system.md)
 
 ## SAFE-TERMINAL: Terminal control sequences are rejected in prose and escaped in JSON and errors
 
@@ -86,13 +127,11 @@ Steps:
 - [x] Reject control sequences in validated profile fields and fetched article Markdown
 - [x] Escape raw control sequences when untrusted CLI input is echoed in stderr errors
 
-Records:
+Metadata:
 
-- `json_escapes_controls`: `true`
-- `rendered_text_rejects_controls`: `true`
-- `stderr_errors_escape_controls`: `true`
-
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `cli` `json` `security`
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeTerminal`)
+- Tags: `cli` `json` `security`
 
 ## SAFE-USAGE: Invalid CLI usage fails offline without writing to stdout
 
@@ -107,4 +146,8 @@ Out-of-range --limit values, empty read slugs, and unknown subcommands exit with
 | read &lt;empty>      | `read <empty>`         | [implemented] |
 | unknown-command      | `unknown-command`      | [implemented] |
 
-Status: [implemented] | Source: [`claim_safety_test.go`](../claim_safety_test.go) | Tags: `cli` `security`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeUsage`)
+- Tags: `cli` `security`

@@ -1,13 +1,76 @@
 {
   "counts": {
     "broken": 0,
-    "implemented": 19,
+    "implemented": 20,
     "skipped": 0,
     "todo": 0,
-    "total": 19
+    "total": 20
   },
+  "diagrams": [
+    {
+      "claims": 3,
+      "kinds": [
+        "entities",
+        "sequences"
+      ],
+      "markdown": "diagrams/content.md",
+      "slug": "content",
+      "title": "Content"
+    },
+    {
+      "claims": 1,
+      "kinds": [
+        "sequences"
+      ],
+      "markdown": "diagrams/mcp.md",
+      "slug": "mcp",
+      "title": "MCP"
+    },
+    {
+      "claims": 2,
+      "kinds": [
+        "entities"
+      ],
+      "markdown": "diagrams/news.md",
+      "slug": "news",
+      "title": "News"
+    },
+    {
+      "claims": 1,
+      "kinds": [
+        "packages"
+      ],
+      "markdown": "diagrams/packages.md",
+      "slug": "packages",
+      "title": "Packages"
+    },
+    {
+      "claims": 6,
+      "kinds": [
+        "boundaries"
+      ],
+      "markdown": "diagrams/system.md",
+      "slug": "system",
+      "title": "System"
+    }
+  ],
+  "diagrams_json": "json/diagrams.json",
   "markdown": true,
   "modules": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/architecture.json",
+      "markdown": "architecture.md",
+      "slug": "architecture",
+      "summary": "Acyclic internal package layers, confined third-party dependencies, and verified system boundaries.",
+      "title": "Architecture"
+    },
     {
       "counts": {
         "broken": 0,
@@ -66,15 +129,26 @@
     }
   ],
   "open_items": [],
-  "schema_version": 2,
+  "requirements_markdown": "diagrams/requirements.md",
+  "schema_version": 5,
   "tags": [
     {
       "counts": {
         "broken": 0,
-        "implemented": 15,
+        "implemented": 1,
         "skipped": 0,
         "todo": 0,
-        "total": 15
+        "total": 1
+      },
+      "tag": "architecture"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 16,
+        "skipped": 0,
+        "todo": 0,
+        "total": 16
       },
       "tag": "cli"
     },

@@ -8,13 +8,31 @@ Identity card, offline version, live origin fetching, JSON piping, and terminal 
 
 ## Overview
 
-| Status        | ID                                                                                                   | Title                                                                        | Source                                      |
-| ------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
-| [implemented] | [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced)          | Color suppression strips all ANSI escapes even when color is forced          | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-IDENTITY](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode) | Bare invocation renders the identity card and omits hints in JSON mode       | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-JSON](#cli-json-piped-json-output-is-compact-preserves-extra-fields-and-overrides-raw-mode)     | Piped JSON output is compact, preserves extra fields, and overrides raw mode | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-LIVE](#cli-live-commands-fetch-live-origin-data-with-no-local-cache)                            | Commands fetch live origin data with no local cache                          | [`claim_cli_test.go`](../claim_cli_test.go) |
-| [implemented] | [CLI-VERSION](#cli-version-version-output-works-offline-without-contacting-the-origin)               | Version output works offline without contacting the origin                   | [`claim_cli_test.go`](../claim_cli_test.go) |
+| Status        | ID                                                                                                   | Title                                                                  | Source                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [implemented] | [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced)          | Color suppression strips all ANSI escapes even when color is forced    | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIColor`)    |
+| [implemented] | [CLI-IDENTITY](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode) | Bare invocation renders the identity card and omits hints in JSON mode | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIIdentity`) |
+| [implemented] | [CLI-JSON](#cli-json-piped-json-output-is-compact-and-preserves-extra-fields)                        | Piped JSON output is compact and preserves extra fields                | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIJSON`)     |
+| [implemented] | [CLI-LIVE](#cli-live-commands-fetch-live-origin-data-with-no-local-cache)                            | Commands fetch live origin data with no local cache                    | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLILive`)     |
+| [implemented] | [CLI-VERSION](#cli-version-version-output-works-offline-without-contacting-the-origin)               | Version output works offline without contacting the origin             | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIVersion`)  |
+
+## Dependencies
+
+```mermaid
+flowchart LR
+  accTitle: CLI Dependencies
+  accDescr: Local claim dependencies and direct external prerequisites.
+  CLI_COLOR["CLI-COLOR"]
+  CLI_IDENTITY["CLI-IDENTITY"]
+  CLI_JSON["CLI-JSON"]
+  CLI_LIVE["CLI-LIVE"]
+  subgraph ext_safety["Safety"]
+    SAFE_ORIGIN(["SAFE-ORIGIN"])
+  end
+  CLI_JSON --> CLI_COLOR
+  CLI_JSON --> CLI_IDENTITY
+  CLI_LIVE -.-> SAFE_ORIGIN
+```
 
 ## CLI-COLOR: Color suppression strips all ANSI escapes even when color is forced
 
@@ -25,12 +43,11 @@ Steps:
 - [x] Confirm FORCE_COLOR=1 emits ANSI escapes without suppression
 - [x] Confirm --no-color, --color=never, and NO_COLOR=1 strip all escapes while preserving content
 
-Records:
+Metadata:
 
-- `force_color_emits_ansi`: `true`
-- `suppressed_color_emits_ansi`: `false`
-
-Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
+- Status: [implemented]
+- Source: [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIColor`)
+- Tags: `cli`
 
 ## CLI-IDENTITY: Bare invocation renders the identity card and omits hints in JSON mode
 
@@ -46,9 +63,13 @@ Records:
 - `whoami_featured_experiences`: `1`
 - `bare_json_output_lines`: `1`
 
-Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
+Metadata:
 
-## CLI-JSON: Piped JSON output is compact, preserves extra fields, and overrides raw mode
+- Status: [implemented]
+- Source: [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIIdentity`)
+- Tags: `cli`
+
+## CLI-JSON: Piped JSON output is compact and preserves extra fields
 
 --json works before or after subcommands, preserves unknown upstream fields, overrides read --raw, and never emits ANSI escape sequences even when color is forced.
 
@@ -60,10 +81,13 @@ Steps:
 Records:
 
 - `piped_json_lines`: `1`
-- `ansi_escapes_in_json`: `false`
-- `json_overrides_raw_flag`: `true`
 
-Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli` `json`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIJSON`)
+- Requires: [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced), [CLI-IDENTITY](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode)
+- Tags: `cli` `json`
 
 ## CLI-LIVE: Commands fetch live origin data with no local cache
 
@@ -71,24 +95,37 @@ Changes to /api/profile, /api/news, and article Markdown at FMIND_PROFILE_URL ap
 
 Steps:
 
-- [x] Mutate /api/profile and verify fmind experiences updates immediately
-- [x] Mutate /api/news and verify fmind news updates immediately
-- [x] Mutate /articles/newer.md and verify fmind read updates immediately
+- [x] boundary: Origin API & MCP
+  - [x] accept: fetches live profile, news, and Markdown with zero local cache
 
 Records:
 
-- `uses_local_cache`: `false`
 - `live_endpoints`: `["/api/profile","/api/news","/articles/<slug>.md"]`
 
-Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLILive`)
+- Requires: [SAFE-ORIGIN](safety.md#safe-origin-upstream-origin-failures-report-clean-errors-without-tracebacks)
+- Tags: `cli`
+- Diagrams: [System](diagrams/system.md)
 
 ## CLI-VERSION: Version output works offline without contacting the origin
 
 Passing --version or -V prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.
 
+Steps:
+
+- [x] boundary: CLI
+  - [x] accept: prints version offline without touching origin
+
 Records:
 
 - `version_exit_code`: `0`
-- `requires_network`: `false`
 
-Status: [implemented] | Source: [`claim_cli_test.go`](../claim_cli_test.go) | Tags: `cli`
+Metadata:
+
+- Status: [implemented]
+- Source: [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIVersion`)
+- Tags: `cli`
+- Diagrams: [System](diagrams/system.md)

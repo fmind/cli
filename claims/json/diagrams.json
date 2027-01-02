@@ -1,0 +1,962 @@
+{
+  "groups": [
+    {
+      "entities": [
+        {
+          "attributes": [
+            {
+              "keys": [
+                "PK"
+              ],
+              "name": "slug",
+              "type": "string"
+            },
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "date",
+              "type": "string"
+            },
+            {
+              "keys": [
+                "FK"
+              ],
+              "name": "tags",
+              "type": "string[]"
+            },
+            {
+              "name": "reading_minutes",
+              "type": "int"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "tags",
+                "title"
+              ],
+              "kind": "accept",
+              "label": "case-insensitive -q and --tag matching"
+            },
+            {
+              "kind": "accept",
+              "label": "--limit 1..200, default 6 (10 when filtering)"
+            },
+            {
+              "fields": [
+                "tags"
+              ],
+              "key": "FK",
+              "kind": "reject",
+              "label": "unknown --tag fails closed listing published tags"
+            },
+            {
+              "fields": [
+                "slug"
+              ],
+              "key": "PK",
+              "kind": "reject",
+              "label": "missing or ambiguous slug fails closed"
+            }
+          ],
+          "name": "Article",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-LIMITS",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            },
+            {
+              "claim_id": "CONTENT-READ",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            },
+            {
+              "claim_id": "CONTENT-SEARCH",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "relationships": [
+            {
+              "foreign_key": true,
+              "from": "Article",
+              "from_field": "tags",
+              "label": "tagged with",
+              "many": true,
+              "target_field": "name",
+              "to": "Tag",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "alternate_name",
+              "type": "string"
+            },
+            {
+              "name": "job_title",
+              "type": "string"
+            },
+            {
+              "name": "headline_primary",
+              "type": "string"
+            },
+            {
+              "name": "headline_secondary",
+              "type": "string"
+            },
+            {
+              "name": "work_location",
+              "type": "string"
+            },
+            {
+              "name": "email",
+              "type": "string"
+            },
+            {
+              "name": "site_url",
+              "type": "string"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "name",
+                "site_url"
+              ],
+              "kind": "accept",
+              "label": "publishes verified identity metadata"
+            }
+          ],
+          "name": "Metadata",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-SEARCH",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "relationships": [
+            {
+              "from": "Metadata",
+              "from_field": "socials",
+              "label": "socials",
+              "many": true,
+              "to": "Social",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "name": "biography",
+              "type": "string[]"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "biography"
+              ],
+              "kind": "accept",
+              "label": "renders validated /api/profile biography"
+            }
+          ],
+          "description": "Validated /api/profile root document",
+          "name": "Profile",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-SEARCH",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "relationships": [
+            {
+              "from": "Profile",
+              "from_field": "articles",
+              "label": "articles",
+              "many": true,
+              "to": "Article",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            },
+            {
+              "from": "Profile",
+              "from_field": "metadata",
+              "label": "metadata",
+              "to": "Metadata",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            },
+            {
+              "from": "Profile",
+              "from_field": "tags",
+              "label": "tags",
+              "many": true,
+              "to": "Tag",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "url",
+              "type": "string"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "name",
+                "url"
+              ],
+              "kind": "accept",
+              "label": "exposes published social links"
+            }
+          ],
+          "name": "Social",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-SEARCH",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "article_count",
+              "nullable": true,
+              "type": "int"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "name"
+              ],
+              "kind": "accept",
+              "label": "lists published tags with articles --tag hints"
+            }
+          ],
+          "name": "Tag",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-SEARCH",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ]
+        }
+      ],
+      "kinds": [
+        "entities",
+        "sequences"
+      ],
+      "sequences": [
+        {
+          "messages": [
+            {
+              "from": "User",
+              "kind": "call",
+              "label": "fmind --no-color read new",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "call",
+              "label": "GET /api/profile",
+              "to": "www.fmind.dev"
+            },
+            {
+              "from": "www.fmind.dev",
+              "kind": "return",
+              "label": "200 application/json",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "call",
+              "label": "GET /articles/newer.md",
+              "to": "www.fmind.dev"
+            },
+            {
+              "from": "www.fmind.dev",
+              "kind": "return",
+              "label": "200 text/markdown",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "return",
+              "label": "exit 0 (rendered Markdown)",
+              "to": "User"
+            }
+          ],
+          "provenance": [
+            {
+              "claim_id": "CONTENT-READ",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "title": "CLI live article read"
+        }
+      ],
+      "slug": "content",
+      "title": "Content"
+    },
+    {
+      "kinds": [
+        "sequences"
+      ],
+      "sequences": [
+        {
+          "messages": [
+            {
+              "from": "Agent",
+              "kind": "call",
+              "label": "spawn fmind mcp (stdio initialize)",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "call",
+              "label": "POST /mcp",
+              "to": "www.fmind.dev"
+            },
+            {
+              "from": "www.fmind.dev",
+              "kind": "return",
+              "label": "200 application/json",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "return",
+              "label": "MCP session ready",
+              "to": "Agent"
+            },
+            {
+              "from": "Agent",
+              "kind": "call",
+              "label": "tools/list",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "call",
+              "label": "POST /mcp",
+              "to": "www.fmind.dev"
+            },
+            {
+              "from": "www.fmind.dev",
+              "kind": "return",
+              "label": "200 application/json",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "return",
+              "label": "1 tool (echo)",
+              "to": "Agent"
+            },
+            {
+              "from": "Agent",
+              "kind": "call",
+              "label": "tools/call echo",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "call",
+              "label": "POST /mcp",
+              "to": "www.fmind.dev"
+            },
+            {
+              "from": "www.fmind.dev",
+              "kind": "return",
+              "label": "200 application/json",
+              "to": "fmind"
+            },
+            {
+              "from": "fmind",
+              "kind": "return",
+              "label": "JSON-RPC result (0 stderr)",
+              "to": "Agent"
+            }
+          ],
+          "provenance": [
+            {
+              "claim_id": "MCP-BRIDGE",
+              "module_slug": "mcp",
+              "source": {
+                "path": "claim_mcp_test.go"
+              }
+            }
+          ],
+          "title": "MCP stdio bridge call"
+        }
+      ],
+      "slug": "mcp",
+      "title": "MCP"
+    },
+    {
+      "entities": [
+        {
+          "attributes": [
+            {
+              "name": "url",
+              "type": "string"
+            }
+          ],
+          "constraints": [
+            {
+              "kind": "accept",
+              "label": "returns newest edition first"
+            }
+          ],
+          "description": "Validated /api/news archive document",
+          "name": "NewsArchive",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-NEWS",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "relationships": [
+            {
+              "from": "NewsArchive",
+              "from_field": "editions",
+              "label": "editions",
+              "many": true,
+              "to": "NewsEdition",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "keys": [
+                "PK"
+              ],
+              "name": "slug",
+              "type": "string"
+            },
+            {
+              "name": "date",
+              "type": "string"
+            },
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "topic",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "url",
+              "type": "string"
+            },
+            {
+              "name": "markdown_url",
+              "type": "string"
+            }
+          ],
+          "constraints": [
+            {
+              "kind": "accept",
+              "label": "--limit 1..200, default 1 (10 when filtering)"
+            },
+            {
+              "fields": [
+                "slug"
+              ],
+              "key": "PK",
+              "kind": "reject",
+              "label": "missing edition slug fails closed"
+            }
+          ],
+          "name": "NewsEdition",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-LIMITS",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            },
+            {
+              "claim_id": "CONTENT-NEWS",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ],
+          "relationships": [
+            {
+              "from": "NewsEdition",
+              "from_field": "items",
+              "label": "items",
+              "many": true,
+              "to": "NewsItem",
+              "to_namespace": "github.com/fmind/cli/v9/internal/api"
+            }
+          ]
+        },
+        {
+          "attributes": [
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "url",
+              "type": "string"
+            },
+            {
+              "name": "domain",
+              "type": "string"
+            },
+            {
+              "name": "description",
+              "type": "string"
+            },
+            {
+              "name": "medium",
+              "type": "string"
+            },
+            {
+              "name": "categories",
+              "type": "string[]"
+            }
+          ],
+          "constraints": [
+            {
+              "fields": [
+                "categories",
+                "medium"
+              ],
+              "kind": "accept",
+              "label": "filters editions by category and medium"
+            },
+            {
+              "fields": [
+                "categories",
+                "medium"
+              ],
+              "kind": "reject",
+              "label": "unknown --category or --medium fails closed"
+            }
+          ],
+          "name": "NewsItem",
+          "namespace": "github.com/fmind/cli/v9/internal/api",
+          "provenance": [
+            {
+              "claim_id": "CONTENT-NEWS",
+              "module_slug": "content",
+              "source": {
+                "path": "claim_content_test.go"
+              }
+            }
+          ]
+        }
+      ],
+      "kinds": [
+        "entities"
+      ],
+      "slug": "news",
+      "title": "News"
+    },
+    {
+      "kinds": [
+        "packages"
+      ],
+      "packages": [
+        {
+          "direct_edges": [
+            {
+              "from": "cmd/fmind",
+              "to": "internal/cli"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/content"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/mcpbridge"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/render"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/textguard"
+            },
+            {
+              "from": "internal/content",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/mcpbridge",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/mcpbridge",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/render",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/render",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/render",
+              "to": "internal/textguard"
+            },
+            {
+              "from": "internal/api",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/api",
+              "to": "internal/textguard"
+            }
+          ],
+          "external_deps": [
+            {
+              "from": "internal/cli",
+              "to": "github.com/urfave/cli/v3"
+            },
+            {
+              "from": "internal/mcpbridge",
+              "to": "github.com/modelcontextprotocol/go-sdk/jsonrpc"
+            },
+            {
+              "from": "internal/mcpbridge",
+              "to": "github.com/modelcontextprotocol/go-sdk/mcp"
+            },
+            {
+              "from": "internal/render",
+              "to": "github.com/yuin/goldmark"
+            },
+            {
+              "from": "internal/render",
+              "to": "github.com/yuin/goldmark/ast"
+            },
+            {
+              "from": "internal/render",
+              "to": "github.com/yuin/goldmark/extension"
+            },
+            {
+              "from": "internal/render",
+              "to": "github.com/yuin/goldmark/extension/ast"
+            },
+            {
+              "from": "internal/render",
+              "to": "github.com/yuin/goldmark/text"
+            },
+            {
+              "from": "internal/render",
+              "to": "golang.org/x/term"
+            }
+          ],
+          "ignored_packages": [
+            "."
+          ],
+          "packages": [
+            {
+              "description": "Command fmind renders live data from https://www.fmind.dev and bridges its /mcp server over stdio.",
+              "layer": 4,
+              "layer_name": "Entrypoint",
+              "path": "cmd/fmind"
+            },
+            {
+              "description": "Package cli implements the urfave/cli/v3 command surface for fmind.",
+              "layer": 3,
+              "layer_name": "CLI Surface",
+              "path": "internal/cli"
+            },
+            {
+              "description": "Package content filters, counts, and resolves articles and daily news editions.",
+              "layer": 2,
+              "layer_name": "Domain, Render, and Bridge",
+              "path": "internal/content"
+            },
+            {
+              "description": "Package mcpbridge forwards stdio MCP sessions to bounded Streamable HTTP upstreams.",
+              "layer": 2,
+              "layer_name": "Domain, Render, and Bridge",
+              "path": "internal/mcpbridge"
+            },
+            {
+              "description": "Package render formats terminal cards, ANSI styles, and bounded Markdown output.",
+              "layer": 2,
+              "layer_name": "Domain, Render, and Bridge",
+              "path": "internal/render"
+            },
+            {
+              "description": "Package api fetches bounded, validated live documents from the configured origin over IP-pinned HTTPS.",
+              "layer": 1,
+              "layer_name": "Transport",
+              "path": "internal/api"
+            },
+            {
+              "description": "Package errs defines typed user-safe CLI errors with stable snake_case codes, hints, and exit codes.",
+              "layer": 0,
+              "layer_name": "Primitives",
+              "path": "internal/errs"
+            },
+            {
+              "description": "Package textguard detects and escapes terminal control, bare carriage-return, Unicode line-separator, and bidirectional spoofing characters.",
+              "layer": 0,
+              "layer_name": "Primitives",
+              "path": "internal/textguard"
+            }
+          ],
+          "policies": [
+            "forbid external in internal/api",
+            "forbid external in internal/content",
+            "forbid external in internal/errs",
+            "forbid external in internal/textguard",
+            "scoped external dependencies",
+            "strict acyclic layers"
+          ],
+          "provenance": [
+            {
+              "claim_id": "ARCH-LAYERS",
+              "module_slug": "architecture",
+              "source": {
+                "path": "claim_architecture_test.go"
+              }
+            }
+          ],
+          "reduced_edges": [
+            {
+              "from": "cmd/fmind",
+              "to": "internal/cli"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/content"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/mcpbridge"
+            },
+            {
+              "from": "internal/cli",
+              "to": "internal/render"
+            },
+            {
+              "from": "internal/content",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/mcpbridge",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/render",
+              "to": "internal/api"
+            },
+            {
+              "from": "internal/api",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/api",
+              "to": "internal/textguard"
+            }
+          ],
+          "skipped_dirs": [
+            "docs"
+          ],
+          "title": "Package Layers"
+        }
+      ],
+      "slug": "packages",
+      "title": "Packages"
+    },
+    {
+      "boundaries": [
+        {
+          "kind": "inbound",
+          "name": "CLI",
+          "peer": "User / Shell",
+          "provenance": [
+            {
+              "claim_id": "CLI-VERSION",
+              "module_slug": "cli",
+              "source": {
+                "path": "claim_cli_test.go"
+              }
+            },
+            {
+              "claim_id": "SAFE-PROFILE-URL",
+              "module_slug": "safety",
+              "source": {
+                "path": "claim_safety_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "prints version offline without touching origin"
+            },
+            {
+              "kind": "reject",
+              "label": "invalid or credentialed origin URL exits 2 without leaking credentials"
+            }
+          ],
+          "transport": "CLI"
+        },
+        {
+          "kind": "inbound",
+          "name": "MCP Stdio",
+          "peer": "Coding Agent",
+          "provenance": [
+            {
+              "claim_id": "MCP-BRIDGE",
+              "module_slug": "mcp",
+              "source": {
+                "path": "claim_mcp_test.go"
+              }
+            },
+            {
+              "claim_id": "MCP-NO-JSON",
+              "module_slug": "mcp",
+              "source": {
+                "path": "claim_mcp_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "forwards tools, resources, templates, and prompts over stdio"
+            },
+            {
+              "kind": "reject",
+              "label": "rejects --json on protocol-only stdio bridge"
+            }
+          ],
+          "transport": "MCP stdio"
+        },
+        {
+          "kind": "outbound",
+          "name": "Origin API & MCP",
+          "peer": "www.fmind.dev",
+          "provenance": [
+            {
+              "claim_id": "CLI-LIVE",
+              "module_slug": "cli",
+              "source": {
+                "path": "claim_cli_test.go"
+              }
+            },
+            {
+              "claim_id": "SAFE-REDIRECT",
+              "module_slug": "safety",
+              "source": {
+                "path": "claim_safety_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "fetches live profile, news, and Markdown with zero local cache"
+            },
+            {
+              "kind": "reject",
+              "label": "blocks excess redirect hops, non-HTTP schemes, cross-origin, and credentialed redirects"
+            }
+          ],
+          "transport": "HTTPS / Streamable HTTP"
+        }
+      ],
+      "kinds": [
+        "boundaries"
+      ],
+      "slug": "system",
+      "system": "fmind",
+      "title": "System"
+    }
+  ],
+  "schema_version": 5
+}

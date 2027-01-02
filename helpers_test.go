@@ -20,7 +20,15 @@ import (
 	"time"
 
 	"github.com/fmind/go-claims"
+	"github.com/fmind/go-claims/httpseq"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+var (
+	sysCLI      = claims.System{Group: "system", Name: "fmind"}
+	bndCLI      = sysCLI.Inbound("CLI", "User / Shell", "CLI")
+	bndMCPStdio = sysCLI.Inbound("MCP Stdio", "Coding Agent", "MCP stdio")
+	bndOrigin   = sysCLI.Outbound("Origin API & MCP", "www.fmind.dev", "HTTPS / Streamable HTTP")
 )
 
 var (
@@ -96,7 +104,7 @@ func baseCLIEnv(c *claims.C, profileURL string, envOverrides map[string]string) 
 func runCLI(c *claims.C, profileURL string, envOverrides map[string]string, args ...string) cliResult {
 	c.Helper()
 	bin := fmindBinary(c)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -120,7 +128,7 @@ func runCLI(c *claims.C, profileURL string, envOverrides map[string]string, args
 func closedProfileURL(c *claims.C) string {
 	c.Helper()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	ln, err := lc.Listen(c.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		c.Fatalf("listen ephemeral port: %v", err)
 	}
@@ -154,6 +162,11 @@ func (s *siteFixture) lock() func() {
 
 func newSiteFixture(c *claims.C) *siteFixture {
 	c.Helper()
+	return newSiteFixtureWithSequence(c, nil)
+}
+
+func newSiteFixtureWithSequence(c *claims.C, seq *claims.Sequence) *siteFixture {
+	c.Helper()
 	s := &siteFixture{
 		profile:                defaultProfile(),
 		news:                   defaultNews(),
@@ -164,7 +177,7 @@ func newSiteFixture(c *claims.C) *siteFixture {
 		contentLengthOverrides: make(map[string]int64),
 		redirects:              make(map[string]string),
 	}
-	s.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if loc, ok := s.redirects[r.URL.Path]; ok {
@@ -223,7 +236,11 @@ func newSiteFixture(c *claims.C) *siteFixture {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
+	})
+	if seq != nil {
+		handler = httpseq.WrapHandler(seq, "fmind", "www.fmind.dev", handler)
+	}
+	s.server = httptest.NewUnstartedServer(handler)
 	s.baseURL = "http://" + s.server.Listener.Addr().String()
 	if eds, ok := s.news["editions"].([]any); ok {
 		for _, entry := range eds {
@@ -374,6 +391,11 @@ type echoToolArgs struct {
 
 func newMCPUpstreamServer(c *claims.C, supportedVersions []string) string {
 	c.Helper()
+	return newMCPUpstreamServerWithSequence(c, supportedVersions, nil)
+}
+
+func newMCPUpstreamServerWithSequence(c *claims.C, supportedVersions []string, seq *claims.Sequence) string {
+	c.Helper()
 	opts := &mcp.ServerOptions{
 		Instructions: "Use the published example data.",
 	}
@@ -427,7 +449,11 @@ func newMCPUpstreamServer(c *claims.C, supportedVersions []string) string {
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", handler)
-	httpSrv := httptest.NewServer(mux)
+	var rootHandler http.Handler = mux
+	if seq != nil {
+		rootHandler = httpseq.WrapHandler(seq, "fmind", "www.fmind.dev", mux)
+	}
+	httpSrv := httptest.NewServer(rootHandler)
 	c.Cleanup(httpSrv.Close)
 	return httpSrv.URL + "/api/profile"
 }

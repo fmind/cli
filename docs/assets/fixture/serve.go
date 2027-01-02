@@ -50,13 +50,15 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/profile", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(profilePayload)
+		_, _ = w.Write(profilePayload) //nolint:gosec // static local synthetic fixture JSON
 	})
 	mux.HandleFunc("/api/news", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(newsPayload)
+		_, _ = w.Write(newsPayload) //nolint:gosec // static local synthetic fixture JSON
 	})
 	srv := &http.Server{
 		Handler:           mux,

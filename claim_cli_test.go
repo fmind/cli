@@ -74,14 +74,17 @@ func TestClaimCLIVersion(t *testing.T) {
 		Description: "Passing --version or -V prints the fmind version and exits cleanly without reading FMIND_PROFILE_URL.",
 		Tags:        []string{"cli"},
 	}, func(c *claims.C) {
-		for _, flag := range []string{"--version", "-V"} {
-			ver := runCLI(c, closedProfileURL(c), nil, flag)
-			if ver.code != 0 || ver.stderr != "" || !strings.HasPrefix(strings.TrimSpace(ver.stdout), "fmind ") {
-				c.Fatalf("%s got code=%d out=%q err=%q", flag, ver.code, ver.stdout, ver.stderr)
-			}
-		}
+		bndCLI.Verify(c,
+			claims.Accept("prints version offline without touching origin", func() {
+				for _, flag := range []string{"--version", "-V"} {
+					ver := runCLI(c, closedProfileURL(c), nil, flag)
+					if ver.code != 0 || ver.stderr != "" || !strings.HasPrefix(strings.TrimSpace(ver.stdout), "fmind ") {
+						c.Fatalf("%s got code=%d out=%q err=%q", flag, ver.code, ver.stdout, ver.stderr)
+					}
+				}
+			}),
+		)
 		c.Record("version_exit_code", 0)
-		c.Record("requires_network", false)
 	})
 }
 
@@ -91,62 +94,63 @@ func TestClaimCLILive(t *testing.T) {
 		ID:          "CLI-LIVE",
 		Title:       "Commands fetch live origin data with no local cache",
 		Description: "Changes to /api/profile, /api/news, and article Markdown at FMIND_PROFILE_URL appear immediately on the next command with no refresh flag.",
+		Requires:    []string{"SAFE-ORIGIN"},
 		Tags:        []string{"cli"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
 
-		c.Step("Mutate /api/profile and verify fmind experiences updates immediately", func() {
-			before := runCLI(c, site.profileURL(), nil, "--no-color", "experiences")
-			if before.code != 0 || before.stderr != "" || !strings.Contains(before.stdout, "CURRENT COMPANY") {
-				c.Fatalf("before experiences: %+v", before)
-			}
-			unlock := site.lock()
-			expList, _ := site.profile["experience"].([]any)
-			first, _ := expList[0].(map[string]any)
-			first["company"] = "Updated Company"
-			unlock()
+		bndOrigin.Verify(c,
+			claims.Accept("fetches live profile, news, and Markdown with zero local cache", func() {
+				// Mutate /api/profile and verify fmind experiences updates immediately.
+				beforeExp := runCLI(c, site.profileURL(), nil, "--no-color", "experiences")
+				if beforeExp.code != 0 || beforeExp.stderr != "" || !strings.Contains(beforeExp.stdout, "CURRENT COMPANY") {
+					c.Fatalf("before experiences: %+v", beforeExp)
+				}
+				unlock := site.lock()
+				expList, _ := site.profile["experience"].([]any)
+				first, _ := expList[0].(map[string]any)
+				first["company"] = "Updated Company"
+				unlock()
 
-			after := runCLI(c, site.profileURL(), nil, "--no-color", "experiences")
-			if after.code != 0 || after.stderr != "" || !strings.Contains(after.stdout, "UPDATED COMPANY") || strings.Contains(after.stdout, "CURRENT COMPANY") {
-				c.Fatalf("after experiences: %+v", after)
-			}
-		})
+				afterExp := runCLI(c, site.profileURL(), nil, "--no-color", "experiences")
+				if afterExp.code != 0 || afterExp.stderr != "" || !strings.Contains(afterExp.stdout, "UPDATED COMPANY") || strings.Contains(afterExp.stdout, "CURRENT COMPANY") {
+					c.Fatalf("after experiences: %+v", afterExp)
+				}
 
-		c.Step("Mutate /api/news and verify fmind news updates immediately", func() {
-			before := runCLI(c, site.profileURL(), nil, "--no-color", "news")
-			if before.code != 0 || before.stderr != "" || !strings.Contains(before.stdout, "Agents") {
-				c.Fatalf("before news: %+v", before)
-			}
-			unlock := site.lock()
-			edList, _ := site.news["editions"].([]any)
-			firstEd, _ := edList[0].(map[string]any)
-			items, _ := firstEd["items"].([]any)
-			firstItem, _ := items[0].(map[string]any)
-			firstItem["title"] = "Fresh Agents"
-			unlock()
+				// Mutate /api/news and verify fmind news updates immediately.
+				beforeNews := runCLI(c, site.profileURL(), nil, "--no-color", "news")
+				if beforeNews.code != 0 || beforeNews.stderr != "" || !strings.Contains(beforeNews.stdout, "Agents") {
+					c.Fatalf("before news: %+v", beforeNews)
+				}
+				unlock = site.lock()
+				edList, _ := site.news["editions"].([]any)
+				firstEd, _ := edList[0].(map[string]any)
+				items, _ := firstEd["items"].([]any)
+				firstItem, _ := items[0].(map[string]any)
+				firstItem["title"] = "Fresh Agents"
+				unlock()
 
-			after := runCLI(c, site.profileURL(), nil, "--no-color", "news")
-			if after.code != 0 || after.stderr != "" || !strings.Contains(after.stdout, "Fresh Agents") || strings.Contains(after.stdout, "\nAgents\n") {
-				c.Fatalf("after news: %+v", after)
-			}
-		})
+				afterNews := runCLI(c, site.profileURL(), nil, "--no-color", "news")
+				if afterNews.code != 0 || afterNews.stderr != "" || !strings.Contains(afterNews.stdout, "Fresh Agents") || strings.Contains(afterNews.stdout, "\nAgents\n") {
+					c.Fatalf("after news: %+v", afterNews)
+				}
 
-		c.Step("Mutate /articles/newer.md and verify fmind read updates immediately", func() {
-			before := runCLI(c, site.profileURL(), nil, "read", "newer", "--raw")
-			if before.code != 0 || before.stderr != "" || !strings.Contains(before.stdout, "The body of the article.") {
-				c.Fatalf("before read: %+v", before)
-			}
-			unlock := site.lock()
-			site.articles["newer"] = "# Newer\n\nUpdated article body.\n"
-			unlock()
+				// Mutate /articles/newer.md and verify fmind read updates immediately.
+				beforeRead := runCLI(c, site.profileURL(), nil, "read", "newer", "--raw")
+				if beforeRead.code != 0 || beforeRead.stderr != "" || !strings.Contains(beforeRead.stdout, "The body of the article.") {
+					c.Fatalf("before read: %+v", beforeRead)
+				}
+				unlock = site.lock()
+				site.articles["newer"] = "# Newer\n\nUpdated article body.\n"
+				unlock()
 
-			after := runCLI(c, site.profileURL(), nil, "read", "newer", "--raw")
-			if after.code != 0 || after.stderr != "" || !strings.Contains(after.stdout, "Updated article body.") || strings.Contains(after.stdout, "The body of the article.") {
-				c.Fatalf("after read: %+v", after)
-			}
-		})
+				afterRead := runCLI(c, site.profileURL(), nil, "read", "newer", "--raw")
+				if afterRead.code != 0 || afterRead.stderr != "" || !strings.Contains(afterRead.stdout, "Updated article body.") || strings.Contains(afterRead.stdout, "The body of the article.") {
+					c.Fatalf("after read: %+v", afterRead)
+				}
+			}),
+		)
 
-		c.Record("uses_local_cache", false)
 		c.Record("live_endpoints", []string{"/api/profile", "/api/news", "/articles/<slug>.md"})
 	})
 }
@@ -155,8 +159,9 @@ func TestClaimCLIJSON(t *testing.T) {
 	t.Parallel()
 	modCLI.Test(t, claims.Spec{
 		ID:          "CLI-JSON",
-		Title:       "Piped JSON output is compact, preserves extra fields, and overrides raw mode",
+		Title:       "Piped JSON output is compact and preserves extra fields",
 		Description: "--json works before or after subcommands, preserves unknown upstream fields, overrides read --raw, and never emits ANSI escape sequences even when color is forced.",
+		Requires:    []string{"CLI-IDENTITY", "CLI-COLOR"},
 		Tags:        []string{"cli", "json"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -204,8 +209,6 @@ func TestClaimCLIJSON(t *testing.T) {
 		})
 
 		c.Record("piped_json_lines", lines)
-		c.Record("ansi_escapes_in_json", false)
-		c.Record("json_overrides_raw_flag", true)
 	})
 }
 
@@ -244,8 +247,5 @@ func TestClaimCLIColor(t *testing.T) {
 				c.Fatalf("--color=always under NO_COLOR=1 got %+v", alwaysOn)
 			}
 		})
-
-		c.Record("force_color_emits_ansi", true)
-		c.Record("suppressed_color_emits_ansi", false)
 	})
 }

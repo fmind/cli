@@ -63,10 +63,14 @@ func TestClaimSafeProfileURL(t *testing.T) {
 		}
 		for _, tc := range cases {
 			c.Case(claims.Case{Name: tc.name, Params: claims.Params{"case": tc.name}}, func(sub *claims.C) {
-				res := runCLI(sub, tc.url, nil, "--no-color", "whoami")
-				if res.code != 2 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "valid http(s) URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
-					sub.Fatalf("%s got %+v", tc.name, res)
-				}
+				bndCLI.Verify(sub,
+					claims.Reject("invalid or credentialed origin URL exits 2 without leaking credentials", func() {
+						res := runCLI(sub, tc.url, nil, "--no-color", "whoami")
+						if res.code != 2 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "valid http(s) URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
+							sub.Fatalf("%s got %+v", tc.name, res)
+						}
+					}),
+				)
 			})
 		}
 	})
@@ -76,8 +80,9 @@ func TestClaimSafeOrigin(t *testing.T) {
 	t.Parallel()
 	modSafety.Test(t, claims.Spec{
 		ID:          "SAFE-ORIGIN",
-		Title:       "Upstream origin failures report a clean error without tracebacks",
+		Title:       "Upstream origin failures report clean errors without tracebacks",
 		Description: "HTTP errors, malformed JSON, missing required fields, HTML served instead of Markdown, and unreachable origins exit with code 1, empty stdout, and a single fmind: stderr line.",
+		Requires:    []string{"SAFE-PROFILE-URL"},
 		Tags:        []string{"cli", "security"},
 	}, func(c *claims.C) {
 		cases := []struct {
@@ -124,8 +129,9 @@ func TestClaimSafeBounds(t *testing.T) {
 	t.Parallel()
 	modSafety.Test(t, claims.Spec{
 		ID:          "SAFE-BOUNDS",
-		Title:       "Oversized responses and overly deep JSON fail closed at documented bounds",
-		Description: "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single fmind: stderr line.",
+		Title:       "Oversized responses and deep JSON fail closed",
+		Description: "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single-line stderr error (fmind: in text mode or a JSON error envelope under --json).",
+		Requires:    []string{"SAFE-ORIGIN"},
 		Tags:        []string{"cli", "security"},
 	}, func(c *claims.C) {
 		const maxBytes = 8 * 1024 * 1024
@@ -190,8 +196,9 @@ func TestClaimSafeRedirect(t *testing.T) {
 	t.Parallel()
 	modSafety.Test(t, claims.Spec{
 		ID:          "SAFE-REDIRECT",
-		Title:       "HTTP redirects follow safe hops and block unsafe or excessive targets",
+		Title:       "HTTP redirects follow safe hops and block unsafe targets",
 		Description: "Safe same-origin redirects succeed up to the hop cap, while excess hops, ftp://, file://, and credentialed redirect targets fail closed with one stderr line and no leaked userinfo.",
+		Requires:    []string{"SAFE-PROFILE-URL"},
 		Tags:        []string{"security"},
 	}, func(c *claims.C) {
 		site := newSiteFixture(c)
@@ -209,36 +216,36 @@ func TestClaimSafeRedirect(t *testing.T) {
 		})
 
 		var rejectedCode int
-		c.Step("Reject a redirect chain that exceeds the hop cap", func() {
-			unlock := site.lock()
-			site.redirects["/over/0"] = "/over/1"
-			site.redirects["/over/1"] = "/over/2"
-			site.redirects["/over/2"] = "/over/3"
-			site.redirects["/over/3"] = "/api/profile"
-			unlock()
-			tooMany := runCLI(c, site.baseURL+"/over/0", nil, "--no-color", "whoami")
-			rejectedCode = tooMany.code
-			if tooMany.code != 1 || tooMany.stdout != "" || !strings.HasPrefix(tooMany.stderr, "fmind: ") || !strings.Contains(tooMany.stderr, "HTTP 302") || len(strings.Split(strings.TrimSuffix(tooMany.stderr, "\n"), "\n")) != 1 {
-				c.Fatalf("4-hop got %+v", tooMany)
-			}
-		})
-
-		c.Step("Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo", func() {
-			unlock := site.lock()
-			site.redirects["/bad-ftp"] = "ftp://127.0.0.1/api/profile"
-			site.redirects["/bad-file"] = "file:///etc/passwd"
-			site.redirects["/bad-origin"] = "https://other.example/api/profile"
-			credPrefix := "http://user:synth-pass@" // betterleaks:allow (synthetic credential)
-			site.redirects["/bad-cred"] = strings.Replace(site.baseURL, "http://", credPrefix, 1) + "/api/profile"
-			unlock()
-
-			for _, path := range []string{"/bad-ftp", "/bad-file", "/bad-origin", "/bad-cred"} {
-				res := runCLI(c, site.baseURL+path, nil, "--no-color", "whoami")
-				if res.code != 1 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "unsafe URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
-					c.Fatalf("%s got %+v", path, res)
+		bndOrigin.Verify(c,
+			claims.Reject("blocks excess redirect hops, non-HTTP schemes, cross-origin, and credentialed redirects", func() {
+				unlock := site.lock()
+				site.redirects["/over/0"] = "/over/1"
+				site.redirects["/over/1"] = "/over/2"
+				site.redirects["/over/2"] = "/over/3"
+				site.redirects["/over/3"] = "/api/profile"
+				unlock()
+				tooMany := runCLI(c, site.baseURL+"/over/0", nil, "--no-color", "whoami")
+				rejectedCode = tooMany.code
+				if tooMany.code != 1 || tooMany.stdout != "" || !strings.HasPrefix(tooMany.stderr, "fmind: ") || !strings.Contains(tooMany.stderr, "HTTP 302") || len(strings.Split(strings.TrimSuffix(tooMany.stderr, "\n"), "\n")) != 1 {
+					c.Fatalf("4-hop got %+v", tooMany)
 				}
-			}
-		})
+
+				unlock = site.lock()
+				site.redirects["/bad-ftp"] = "ftp://127.0.0.1/api/profile"
+				site.redirects["/bad-file"] = "file:///etc/passwd"
+				site.redirects["/bad-origin"] = "https://other.example/api/profile"
+				credPrefix := "http://user:synth-pass@" // betterleaks:allow (synthetic credential)
+				site.redirects["/bad-cred"] = strings.Replace(site.baseURL, "http://", credPrefix, 1) + "/api/profile"
+				unlock()
+
+				for _, path := range []string{"/bad-ftp", "/bad-file", "/bad-origin", "/bad-cred"} {
+					res := runCLI(c, site.baseURL+path, nil, "--no-color", "whoami")
+					if res.code != 1 || res.stdout != "" || !strings.HasPrefix(res.stderr, "fmind: ") || !strings.Contains(res.stderr, "unsafe URL") || strings.Contains(res.stderr, "synth-pass") || len(strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")) != 1 {
+						c.Fatalf("%s got %+v", path, res)
+					}
+				}
+			}),
+		)
 
 		c.Record("max_redirect_hops", 3)
 		c.Record("rejected_exit_code", rejectedCode)
@@ -325,9 +332,5 @@ func TestClaimSafeTerminal(t *testing.T) {
 				}
 			}
 		})
-
-		c.Record("json_escapes_controls", true)
-		c.Record("rendered_text_rejects_controls", true)
-		c.Record("stderr_errors_escape_controls", true)
 	})
 }

@@ -34,12 +34,24 @@
           "status": "implemented",
           "steps": [
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: --limit 1..200, default 6 (10 when filtering)"
+                }
+              ],
               "status": "passed",
-              "title": "Verify default JSON object counts and metadata for articles and news"
+              "title": "entity: Article"
             },
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: --limit 1..200, default 1 (10 when filtering)"
+                }
+              ],
               "status": "passed",
-              "title": "Verify explicit --limit minimum and maximum boundary values succeed"
+              "title": "entity: NewsEdition"
             }
           ]
         }
@@ -48,6 +60,10 @@
       "id": "CONTENT-LIMITS",
       "id_explicit": true,
       "qualname": "TestClaimContentLimits",
+      "requires": [
+        "CLI-JSON",
+        "CLI-LIVE"
+      ],
       "section": null,
       "source": {
         "path": "claim_content_test.go"
@@ -59,7 +75,7 @@
         "content",
         "json"
       ],
-      "title": "List commands apply bounded defaults and accept explicit limits"
+      "title": "List commands apply bounded defaults and explicit limits"
     },
     {
       "cases": [
@@ -79,8 +95,14 @@
           "status": "implemented",
           "steps": [
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: returns newest edition first"
+                }
+              ],
               "status": "passed",
-              "title": "Show only the latest edition when called without filters"
+              "title": "entity: NewsArchive"
             },
             {
               "status": "passed",
@@ -91,8 +113,28 @@
               "title": "Search older editions with -q terms and keep only matching links"
             },
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: filters editions by category and medium"
+                },
+                {
+                  "status": "passed",
+                  "title": "reject: unknown --category or --medium fails closed"
+                }
+              ],
               "status": "passed",
-              "title": "Filter editions by category and medium and refuse unknown taxonomy values"
+              "title": "entity: NewsItem"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: missing edition slug fails closed"
+                }
+              ],
+              "status": "passed",
+              "title": "entity: NewsEdition"
             },
             {
               "status": "passed",
@@ -109,6 +151,10 @@
       "id": "CONTENT-NEWS",
       "id_explicit": true,
       "qualname": "TestClaimContentNews",
+      "requires": [
+        "CLI-LIVE",
+        "SAFE-ORIGIN"
+      ],
       "section": null,
       "source": {
         "path": "claim_content_test.go"
@@ -119,7 +165,7 @@
         "cli",
         "content"
       ],
-      "title": "Daily news shows the latest edition, lists taxonomies, filters dynamically, and opens Markdown editions"
+      "title": "Daily news filters editions, lists taxonomies, and reads Markdown"
     },
     {
       "cases": [
@@ -143,12 +189,14 @@
               "title": "Read a unique partial slug via read and articles read in rendered and --raw Markdown modes"
             },
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: missing or ambiguous slug fails closed"
+                }
+              ],
               "status": "passed",
-              "title": "Refuse a missing dash-prefixed slug with a flag-safe fmind articles -q hint"
-            },
-            {
-              "status": "passed",
-              "title": "Refuse an ambiguous partial slug and truncate the candidate list"
+              "title": "entity: Article"
             }
           ]
         }
@@ -157,6 +205,10 @@
       "id": "CONTENT-READ",
       "id_explicit": true,
       "qualname": "TestClaimContentRead",
+      "requires": [
+        "CONTENT-SEARCH",
+        "SAFE-TERMINAL"
+      ],
       "section": null,
       "source": {
         "path": "claim_content_test.go"
@@ -167,7 +219,7 @@
         "cli",
         "content"
       ],
-      "title": "Article reading resolves unique partial slugs and fails cleanly on misses"
+      "title": "Article reading resolves unique slugs and refuses misses"
     },
     {
       "cases": [
@@ -183,12 +235,58 @@
           "status": "implemented",
           "steps": [
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: renders validated /api/profile biography"
+                }
+              ],
               "status": "passed",
-              "title": "List published tags and filter articles by -q terms plus case-insensitive --tag"
+              "title": "entity: Profile"
             },
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: publishes verified identity metadata"
+                }
+              ],
               "status": "passed",
-              "title": "Reject an unknown --tag with a one-line stderr error listing valid tags"
+              "title": "entity: Metadata"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: exposes published social links"
+                }
+              ],
+              "status": "passed",
+              "title": "entity: Social"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: lists published tags with articles --tag hints"
+                }
+              ],
+              "status": "passed",
+              "title": "entity: Tag"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: case-insensitive -q and --tag matching"
+                },
+                {
+                  "status": "passed",
+                  "title": "reject: unknown --tag fails closed listing published tags"
+                }
+              ],
+              "status": "passed",
+              "title": "entity: Article"
             }
           ]
         }
@@ -197,6 +295,9 @@
       "id": "CONTENT-SEARCH",
       "id_explicit": true,
       "qualname": "TestClaimContentSearch",
+      "requires": [
+        "CLI-LIVE"
+      ],
       "section": null,
       "source": {
         "path": "claim_content_test.go"
@@ -207,7 +308,7 @@
         "cli",
         "content"
       ],
-      "title": "Article search matches terms and tags case-insensitively and rejects unknown tags"
+      "title": "Article search matches terms and tags and rejects unknowns"
     }
   ],
   "counts": {
@@ -218,7 +319,7 @@
     "total": 4
   },
   "description": "Default list limits, article search and reading, daily news filtering, and clean refusals.",
-  "schema_version": 2,
+  "schema_version": 5,
   "slug": "content",
   "title": "Content"
 }

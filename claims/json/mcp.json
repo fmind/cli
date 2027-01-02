@@ -10,10 +10,6 @@
           "reason": null,
           "records": [
             {
-              "key": "forwards_server_instructions",
-              "value": true
-            },
-            {
               "key": "forwarded_tools_count",
               "value": 1
             },
@@ -37,20 +33,32 @@
           "status": "implemented",
           "steps": [
             {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "status": "passed",
+                      "title": "Verify forwarded instructions plus list and call remote tools"
+                    },
+                    {
+                      "status": "passed",
+                      "title": "List and read remote resources and templates"
+                    },
+                    {
+                      "status": "passed",
+                      "title": "List and render remote prompts"
+                    },
+                    {
+                      "status": "passed",
+                      "title": "Verify zero stderr output after bridge shutdown"
+                    }
+                  ],
+                  "status": "passed",
+                  "title": "accept: forwards tools, resources, templates, and prompts over stdio"
+                }
+              ],
               "status": "passed",
-              "title": "Verify forwarded instructions plus list and call remote tools"
-            },
-            {
-              "status": "passed",
-              "title": "List and read remote resources and templates"
-            },
-            {
-              "status": "passed",
-              "title": "List and render remote prompts"
-            },
-            {
-              "status": "passed",
-              "title": "Verify zero stderr output after bridge shutdown"
+              "title": "boundary: MCP Stdio"
             }
           ]
         },
@@ -61,10 +69,6 @@
           },
           "reason": null,
           "records": [
-            {
-              "key": "forwards_server_instructions",
-              "value": true
-            },
             {
               "key": "forwarded_tools_count",
               "value": 1
@@ -111,6 +115,9 @@
       "id": "MCP-BRIDGE",
       "id_explicit": true,
       "qualname": "TestClaimMCPBridge",
+      "requires": [
+        "SAFE-REDIRECT"
+      ],
       "section": null,
       "source": {
         "path": "claim_mcp_test.go"
@@ -120,7 +127,7 @@
       "tags": [
         "mcp"
       ],
-      "title": "MCP stdio bridge forwards remote tools, resources, prompts, and instructions"
+      "title": "MCP stdio bridge forwards remote tools, resources, and prompts"
     },
     {
       "cases": [
@@ -159,6 +166,9 @@
       "id": "MCP-ERROR",
       "id_explicit": true,
       "qualname": "TestClaimMCPError",
+      "requires": [
+        "SAFE-PROFILE-URL"
+      ],
       "section": null,
       "source": {
         "path": "claim_mcp_test.go"
@@ -169,7 +179,7 @@
         "mcp",
         "security"
       ],
-      "title": "MCP startup failures report a clean error without leaking credentials"
+      "title": "MCP startup failures report clean errors without leaking credentials"
     },
     {
       "cases": [
@@ -177,14 +187,6 @@
           "params": {},
           "reason": null,
           "records": [
-            {
-              "key": "survives_tool_error",
-              "value": true
-            },
-            {
-              "key": "survives_resource_error",
-              "value": true
-            },
             {
               "key": "stderr_bytes",
               "value": 0
@@ -207,6 +209,9 @@
       "id": "MCP-ISOLATION",
       "id_explicit": true,
       "qualname": "TestClaimMCPIsolation",
+      "requires": [
+        "MCP-BRIDGE"
+      ],
       "section": null,
       "source": {
         "path": "claim_mcp_test.go"
@@ -217,7 +222,7 @@
         "mcp",
         "security"
       ],
-      "title": "Per-request upstream MCP errors stay isolated and keep the bridge alive"
+      "title": "Upstream MCP errors stay isolated without closing the bridge"
     },
     {
       "cases": [
@@ -229,7 +234,18 @@
           "reason": null,
           "records": [],
           "status": "implemented",
-          "steps": []
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: rejects --json on protocol-only stdio bridge"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: MCP Stdio"
+            }
+          ]
         },
         {
           "case_id": "mcp --json",
@@ -239,13 +255,27 @@
           "reason": null,
           "records": [],
           "status": "implemented",
-          "steps": []
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: rejects --json on protocol-only stdio bridge"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: MCP Stdio"
+            }
+          ]
         }
       ],
       "declared_status": "implemented",
       "id": "MCP-NO-JSON",
       "id_explicit": true,
       "qualname": "TestClaimMCPNoJSON",
+      "requires": [
+        "CLI-JSON"
+      ],
       "section": null,
       "source": {
         "path": "claim_mcp_test.go"
@@ -256,7 +286,7 @@
         "cli",
         "mcp"
       ],
-      "title": "MCP command rejects JSON mode offline in any flag position"
+      "title": "MCP command rejects JSON mode offline"
     }
   ],
   "counts": {
@@ -267,7 +297,7 @@
     "total": 4
   },
   "description": "Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI boundaries.",
-  "schema_version": 2,
+  "schema_version": 5,
   "slug": "mcp",
   "title": "MCP Bridge"
 }

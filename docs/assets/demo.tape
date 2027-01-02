@@ -30,9 +30,9 @@ Type@0ms `go build -o "$SRV_BIN" fixture/serve.go`
 Enter
 Type@0ms `"$SRV_BIN" fixture/profile.json >"$PORT_FILE" & SRV=$!; trap 'kill "$SRV" 2>/dev/null || true; rm -f "$PORT_FILE" "$SRV_BIN"' EXIT`
 Enter
-Type@0ms `while [ ! -s "$PORT_FILE" ]; do sleep 0.05; done; export FMIND_PROFILE_URL="http://127.0.0.1:$(cat "$PORT_FILE")/api/profile"; printf '__FIX''TURE_OK__\n'`
+Type@0ms `while [ ! -s "$PORT_FILE" ]; do sleep 0.05; done; export FMIND_PROFILE_URL="http://127.0.0.1:$(cat "$PORT_FILE")/api/profile"; printf '__DEMO_%s__\n' OK`
 Enter
-Wait+Screen@15s /__FIXTURE_OK__/
+Wait+Screen@15s /__DEMO_OK__/
 Type@0ms "clear"
 Enter
 Sleep 400ms

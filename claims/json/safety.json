@@ -36,17 +36,20 @@
       "id": "SAFE-BOUNDS",
       "id_explicit": true,
       "qualname": "TestClaimSafeBounds",
+      "requires": [
+        "SAFE-ORIGIN"
+      ],
       "section": null,
       "source": {
         "path": "claim_safety_test.go"
       },
       "status": "implemented",
-      "summary": "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single fmind: stderr line.",
+      "summary": "Responses exceeding the response byte ceiling or JSON nesting limit fail closed with exit code 1, empty stdout, and a single-line stderr error (fmind: in text mode or a JSON error envelope under --json).",
       "tags": [
         "cli",
         "security"
       ],
-      "title": "Oversized responses and overly deep JSON fail closed at documented bounds"
+      "title": "Oversized responses and deep JSON fail closed"
     },
     {
       "cases": [
@@ -105,6 +108,9 @@
       "id": "SAFE-ORIGIN",
       "id_explicit": true,
       "qualname": "TestClaimSafeOrigin",
+      "requires": [
+        "SAFE-PROFILE-URL"
+      ],
       "section": null,
       "source": {
         "path": "claim_safety_test.go"
@@ -115,7 +121,7 @@
         "cli",
         "security"
       ],
-      "title": "Upstream origin failures report a clean error without tracebacks"
+      "title": "Upstream origin failures report clean errors without tracebacks"
     },
     {
       "cases": [
@@ -127,7 +133,18 @@
           "reason": null,
           "records": [],
           "status": "implemented",
-          "steps": []
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: invalid or credentialed origin URL exits 2 without leaking credentials"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: CLI"
+            }
+          ]
         },
         {
           "case_id": "invalid-scheme",
@@ -137,7 +154,18 @@
           "reason": null,
           "records": [],
           "status": "implemented",
-          "steps": []
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: invalid or credentialed origin URL exits 2 without leaking credentials"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: CLI"
+            }
+          ]
         }
       ],
       "declared_status": "implemented",
@@ -178,12 +206,14 @@
               "title": "Follow a safe same-origin redirect chain at the maximum hop limit"
             },
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "reject: blocks excess redirect hops, non-HTTP schemes, cross-origin, and credentialed redirects"
+                }
+              ],
               "status": "passed",
-              "title": "Reject a redirect chain that exceeds the hop cap"
-            },
-            {
-              "status": "passed",
-              "title": "Reject ftp://, file://, cross-origin, and live-loopback credentialed redirects without leaking userinfo"
+              "title": "boundary: Origin API & MCP"
             }
           ]
         }
@@ -192,6 +222,9 @@
       "id": "SAFE-REDIRECT",
       "id_explicit": true,
       "qualname": "TestClaimSafeRedirect",
+      "requires": [
+        "SAFE-PROFILE-URL"
+      ],
       "section": null,
       "source": {
         "path": "claim_safety_test.go"
@@ -201,27 +234,14 @@
       "tags": [
         "security"
       ],
-      "title": "HTTP redirects follow safe hops and block unsafe or excessive targets"
+      "title": "HTTP redirects follow safe hops and block unsafe targets"
     },
     {
       "cases": [
         {
           "params": {},
           "reason": null,
-          "records": [
-            {
-              "key": "json_escapes_controls",
-              "value": true
-            },
-            {
-              "key": "rendered_text_rejects_controls",
-              "value": true
-            },
-            {
-              "key": "stderr_errors_escape_controls",
-              "value": true
-            }
-          ],
+          "records": [],
           "status": "implemented",
           "steps": [
             {
@@ -344,7 +364,7 @@
     "total": 6
   },
   "description": "Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal guards, and clean exits.",
-  "schema_version": 2,
+  "schema_version": 5,
   "slug": "safety",
   "title": "Safety"
 }

@@ -5,16 +5,7 @@
         {
           "params": {},
           "reason": null,
-          "records": [
-            {
-              "key": "force_color_emits_ansi",
-              "value": true
-            },
-            {
-              "key": "suppressed_color_emits_ansi",
-              "value": false
-            }
-          ],
+          "records": [],
           "status": "implemented",
           "steps": [
             {
@@ -95,14 +86,6 @@
             {
               "key": "piped_json_lines",
               "value": 1
-            },
-            {
-              "key": "ansi_escapes_in_json",
-              "value": false
-            },
-            {
-              "key": "json_overrides_raw_flag",
-              "value": true
             }
           ],
           "status": "implemented",
@@ -122,6 +105,10 @@
       "id": "CLI-JSON",
       "id_explicit": true,
       "qualname": "TestClaimCLIJSON",
+      "requires": [
+        "CLI-COLOR",
+        "CLI-IDENTITY"
+      ],
       "section": null,
       "source": {
         "path": "claim_cli_test.go"
@@ -132,7 +119,7 @@
         "cli",
         "json"
       ],
-      "title": "Piped JSON output is compact, preserves extra fields, and overrides raw mode"
+      "title": "Piped JSON output is compact and preserves extra fields"
     },
     {
       "cases": [
@@ -140,10 +127,6 @@
           "params": {},
           "reason": null,
           "records": [
-            {
-              "key": "uses_local_cache",
-              "value": false
-            },
             {
               "key": "live_endpoints",
               "value": [
@@ -156,16 +139,14 @@
           "status": "implemented",
           "steps": [
             {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: fetches live profile, news, and Markdown with zero local cache"
+                }
+              ],
               "status": "passed",
-              "title": "Mutate /api/profile and verify fmind experiences updates immediately"
-            },
-            {
-              "status": "passed",
-              "title": "Mutate /api/news and verify fmind news updates immediately"
-            },
-            {
-              "status": "passed",
-              "title": "Mutate /articles/newer.md and verify fmind read updates immediately"
+              "title": "boundary: Origin API & MCP"
             }
           ]
         }
@@ -174,6 +155,9 @@
       "id": "CLI-LIVE",
       "id_explicit": true,
       "qualname": "TestClaimCLILive",
+      "requires": [
+        "SAFE-ORIGIN"
+      ],
       "section": null,
       "source": {
         "path": "claim_cli_test.go"
@@ -194,14 +178,21 @@
             {
               "key": "version_exit_code",
               "value": 0
-            },
-            {
-              "key": "requires_network",
-              "value": false
             }
           ],
           "status": "implemented",
-          "steps": []
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: prints version offline without touching origin"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: CLI"
+            }
+          ]
         }
       ],
       "declared_status": "implemented",
@@ -228,7 +219,7 @@
     "total": 5
   },
   "description": "Identity card, offline version, live origin fetching, JSON piping, and terminal color control.",
-  "schema_version": 2,
+  "schema_version": 5,
   "slug": "cli",
   "title": "CLI"
 }
