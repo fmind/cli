@@ -45,13 +45,13 @@ erDiagram
   }
 ```
 
-| Entity     | Description                          | Proven by                                                                                                                                                                                                                                                                                                               |
-| ---------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Article`  |                                      | [CONTENT-LIMITS](../content.md#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits), [CONTENT-READ](../content.md#content-read-article-reading-resolves-unique-slugs-and-refuses-misses), [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
-| `Metadata` |                                      | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns)                                                                                                                                                                                                               |
-| `Profile`  | Validated /api/profile root document | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns)                                                                                                                                                                                                               |
-| `Social`   |                                      | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns)                                                                                                                                                                                                               |
-| `Tag`      |                                      | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns)                                                                                                                                                                                                               |
+| Entity | Description | Proven by |
+| --- | --- | --- |
+| `Article` |  | [CONTENT-LIMITS](../content.md#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits), [CONTENT-READ](../content.md#content-read-article-reading-resolves-unique-slugs-and-refuses-misses), [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
+| `Metadata` |  | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
+| `Profile` | Validated /api/profile root document | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
+| `Social` |  | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
+| `Tag` |  | [CONTENT-SEARCH](../content.md#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) |
 
 ### Verified Constraints
 

@@ -193,5 +193,6 @@ type NewsEdition struct {
 // NewsArchive represents the validated /api/news document.
 type NewsArchive struct {
 	URL      string        `json:"url"`
+	Total    int           `json:"total,omitempty"`
 	Editions []NewsEdition `json:"editions"`
 }

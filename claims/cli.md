@@ -8,13 +8,13 @@ Identity card, offline version, live origin fetching, JSON piping, and terminal 
 
 ## Overview
 
-| Status        | ID                                                                                                   | Title                                                                  | Source                                                               |
-| ------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [implemented] | [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced)          | Color suppression strips all ANSI escapes even when color is forced    | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIColor`)    |
+| Status | ID | Title | Source |
+| --- | --- | --- | --- |
+| [implemented] | [CLI-COLOR](#cli-color-color-suppression-strips-all-ansi-escapes-even-when-color-is-forced) | Color suppression strips all ANSI escapes even when color is forced | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIColor`) |
 | [implemented] | [CLI-IDENTITY](#cli-identity-bare-invocation-renders-the-identity-card-and-omits-hints-in-json-mode) | Bare invocation renders the identity card and omits hints in JSON mode | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIIdentity`) |
-| [implemented] | [CLI-JSON](#cli-json-piped-json-output-is-compact-and-preserves-extra-fields)                        | Piped JSON output is compact and preserves extra fields                | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIJSON`)     |
-| [implemented] | [CLI-LIVE](#cli-live-commands-fetch-live-origin-data-with-no-local-cache)                            | Commands fetch live origin data with no local cache                    | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLILive`)     |
-| [implemented] | [CLI-VERSION](#cli-version-version-output-works-offline-without-contacting-the-origin)               | Version output works offline without contacting the origin             | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIVersion`)  |
+| [implemented] | [CLI-JSON](#cli-json-piped-json-output-is-compact-and-preserves-extra-fields) | Piped JSON output is compact and preserves extra fields | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIJSON`) |
+| [implemented] | [CLI-LIVE](#cli-live-commands-fetch-live-origin-data-with-no-local-cache) | Commands fetch live origin data with no local cache | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLILive`) |
+| [implemented] | [CLI-VERSION](#cli-version-version-output-works-offline-without-contacting-the-origin) | Version output works offline without contacting the origin | [`claim_cli_test.go`](../claim_cli_test.go) (`TestClaimCLIVersion`) |
 
 ## Dependencies
 

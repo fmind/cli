@@ -8,12 +8,12 @@ Stateless stdio forwarding to Streamable HTTP MCP upstreams and strict CLI bound
 
 ## Overview
 
-| Status        | ID                                                                                           | Title                                                                | Source                                                                |
-| ------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [implemented] | [MCP-BRIDGE](#mcp-bridge-mcp-stdio-bridge-forwards-remote-tools-resources-and-prompts)       | MCP stdio bridge forwards remote tools, resources, and prompts       | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPBridge`)    |
-| [implemented] | [MCP-ERROR](#mcp-error-mcp-startup-failures-report-clean-errors-without-leaking-credentials) | MCP startup failures report clean errors without leaking credentials | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPError`)     |
-| [implemented] | [MCP-ISOLATION](#mcp-isolation-upstream-mcp-errors-stay-isolated-without-closing-the-bridge) | Upstream MCP errors stay isolated without closing the bridge         | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPIsolation`) |
-| [implemented] | [MCP-NO-JSON](#mcp-no-json-mcp-command-rejects-json-mode-offline)                            | MCP command rejects JSON mode offline                                | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPNoJSON`)    |
+| Status | ID | Title | Source |
+| --- | --- | --- | --- |
+| [implemented] | [MCP-BRIDGE](#mcp-bridge-mcp-stdio-bridge-forwards-remote-tools-resources-and-prompts) | MCP stdio bridge forwards remote tools, resources, and prompts | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPBridge`) |
+| [implemented] | [MCP-ERROR](#mcp-error-mcp-startup-failures-report-clean-errors-without-leaking-credentials) | MCP startup failures report clean errors without leaking credentials | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPError`) |
+| [implemented] | [MCP-ISOLATION](#mcp-isolation-upstream-mcp-errors-stay-isolated-without-closing-the-bridge) | Upstream MCP errors stay isolated without closing the bridge | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPIsolation`) |
+| [implemented] | [MCP-NO-JSON](#mcp-no-json-mcp-command-rejects-json-mode-offline) | MCP command rejects JSON mode offline | [`claim_mcp_test.go`](../claim_mcp_test.go) (`TestClaimMCPNoJSON`) |
 
 ## Dependencies
 

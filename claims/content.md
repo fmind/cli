@@ -8,12 +8,12 @@ Default list limits, article search and reading, daily news filtering, and clean
 
 ## Overview
 
-| Status        | ID                                                                                            | Title                                                             | Source                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [implemented] | [CONTENT-LIMITS](#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits)    | List commands apply bounded defaults and explicit limits          | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentLimits`) |
-| [implemented] | [CONTENT-NEWS](#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) | Daily news filters editions, lists taxonomies, and reads Markdown | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentNews`)   |
-| [implemented] | [CONTENT-READ](#content-read-article-reading-resolves-unique-slugs-and-refuses-misses)        | Article reading resolves unique slugs and refuses misses          | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentRead`)   |
-| [implemented] | [CONTENT-SEARCH](#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns)  | Article search matches terms and tags and rejects unknowns        | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentSearch`) |
+| Status | ID | Title | Source |
+| --- | --- | --- | --- |
+| [implemented] | [CONTENT-LIMITS](#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits) | List commands apply bounded defaults and explicit limits | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentLimits`) |
+| [implemented] | [CONTENT-NEWS](#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) | Daily news filters editions, lists taxonomies, and reads Markdown | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentNews`) |
+| [implemented] | [CONTENT-READ](#content-read-article-reading-resolves-unique-slugs-and-refuses-misses) | Article reading resolves unique slugs and refuses misses | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentRead`) |
+| [implemented] | [CONTENT-SEARCH](#content-search-article-search-matches-terms-and-tags-and-rejects-unknowns) | Article search matches terms and tags and rejects unknowns | [`claim_content_test.go`](../claim_content_test.go) (`TestClaimContentSearch`) |
 
 ## Dependencies
 

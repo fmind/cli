@@ -8,8 +8,8 @@ Acyclic internal package layers, confined third-party dependencies, and verified
 
 ## Overview
 
-| Status        | ID                                                                                                                     | Title                                                                                      | Source                                                                                        |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Status | ID | Title | Source |
+| --- | --- | --- | --- |
 | [implemented] | [ARCH-LAYERS](#arch-layers-internal-packages-follow-a-strict-one-way-layer-dag-with-confined-third-party-dependencies) | Internal packages follow a strict one-way layer DAG with confined third-party dependencies | [`claim_architecture_test.go`](../claim_architecture_test.go) (`TestClaimArchitectureLayers`) |
 
 ## ARCH-LAYERS: Internal packages follow a strict one-way layer DAG with confined third-party dependencies

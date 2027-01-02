@@ -32,11 +32,11 @@ erDiagram
   }
 ```
 
-| Entity        | Description                          | Proven by                                                                                                                                                                                                           |
-| ------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NewsArchive` | Validated /api/news archive document | [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown)                                                                                                          |
-| `NewsEdition` |                                      | [CONTENT-LIMITS](../content.md#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits), [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) |
-| `NewsItem`    |                                      | [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown)                                                                                                          |
+| Entity | Description | Proven by |
+| --- | --- | --- |
+| `NewsArchive` | Validated /api/news archive document | [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) |
+| `NewsEdition` |  | [CONTENT-LIMITS](../content.md#content-limits-list-commands-apply-bounded-defaults-and-explicit-limits), [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) |
+| `NewsItem` |  | [CONTENT-NEWS](../content.md#content-news-daily-news-filters-editions-lists-taxonomies-and-reads-markdown) |
 
 ### Verified Constraints
 

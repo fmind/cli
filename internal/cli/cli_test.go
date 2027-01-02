@@ -456,6 +456,37 @@ func TestSectionsJSONEnvelopesAndLimits(t *testing.T) {
 		if c != 0 || e != "" || !strings.HasSuffix(strings.TrimSpace(o), "1 shown · 2 matched · https://example.test/news/") {
 			t.Fatalf("filtered news footer got (%d, %q, %q)", c, o, e)
 		}
+
+		// Bare `fmind news` requests ?limit=1 and preserves total from the server response.
+		var sawQuery string
+		pagedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/news" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			sawQuery = r.URL.RawQuery
+			b, err := json.Marshal(map[string]any{
+				"url":   "https://example.test/news/",
+				"total": 42,
+				"editions": []any{
+					map[string]any{
+						"slug": "2024-08-18", "date": "2024-08-18", "title": "August 18, 2024", "url": "https://example.test/news/2024-08-18/",
+						"items": []any{map[string]any{"title": "Agents", "url": "https://agents.example/a", "domain": "agents.example", "description": "Agent release."}},
+					},
+				},
+			})
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(b)
+		}))
+		t.Cleanup(pagedSrv.Close)
+		t.Setenv("FMIND_PROFILE_URL", pagedSrv.URL+"/api/profile")
+		c, o, e = runCLI(t, "--no-color", "news")
+		if c != 0 || e != "" || sawQuery != "limit=1" || !strings.HasSuffix(strings.TrimSpace(o), "1 shown · 42 editions · https://example.test/news/") {
+			t.Fatalf("bare news pagination got (%d, query=%q, out=%q, err=%q)", c, sawQuery, o, e)
+		}
 	})
 
 	// News category/medium filtering, unknown taxonomy refusal, and news read.

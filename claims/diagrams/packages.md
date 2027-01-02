@@ -10,7 +10,13 @@ Metadata:
 - Direct imports: 15 (9 shown after transitive reduction)
 - External deps: 9
 - Proven by: [ARCH-LAYERS](../architecture.md#arch-layers-internal-packages-follow-a-strict-one-way-layer-dag-with-confined-third-party-dependencies) ([`claim_architecture_test.go`](../../claim_architecture_test.go))
-- Verified policies: `forbid external in internal/api`, `forbid external in internal/content`, `forbid external in internal/errs`, `forbid external in internal/textguard`, `scoped external dependencies`, `strict acyclic layers`
+- Verified policies:
+  - `forbid external in internal/api`
+  - `forbid external in internal/content`
+  - `forbid external in internal/errs`
+  - `forbid external in internal/textguard`
+  - `scoped external dependencies`
+  - `strict acyclic layers`
 - Ignored packages: `.`
 - Skipped directories: `docs`
 

@@ -8,14 +8,14 @@ Untrusted-origin validation, bounded exchanges, redirect boundaries, terminal gu
 
 ## Overview
 
-| Status        | ID                                                                                                              | Title                                                                           | Source                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [implemented] | [SAFE-BOUNDS](#safe-bounds-oversized-responses-and-deep-json-fail-closed)                                       | Oversized responses and deep JSON fail closed                                   | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeBounds`)     |
-| [implemented] | [SAFE-ORIGIN](#safe-origin-upstream-origin-failures-report-clean-errors-without-tracebacks)                     | Upstream origin failures report clean errors without tracebacks                 | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeOrigin`)     |
-| [implemented] | [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets)  | Invalid or credentialed origin URLs fail offline without leaking secrets        | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeProfileURL`) |
-| [implemented] | [SAFE-REDIRECT](#safe-redirect-http-redirects-follow-safe-hops-and-block-unsafe-targets)                        | HTTP redirects follow safe hops and block unsafe targets                        | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeRedirect`)   |
-| [implemented] | [SAFE-TERMINAL](#safe-terminal-terminal-control-sequences-are-rejected-in-prose-and-escaped-in-json-and-errors) | Terminal control sequences are rejected in prose and escaped in JSON and errors | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeTerminal`)   |
-| [implemented] | [SAFE-USAGE](#safe-usage-invalid-cli-usage-fails-offline-without-writing-to-stdout)                             | Invalid CLI usage fails offline without writing to stdout                       | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeUsage`)      |
+| Status | ID | Title | Source |
+| --- | --- | --- | --- |
+| [implemented] | [SAFE-BOUNDS](#safe-bounds-oversized-responses-and-deep-json-fail-closed) | Oversized responses and deep JSON fail closed | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeBounds`) |
+| [implemented] | [SAFE-ORIGIN](#safe-origin-upstream-origin-failures-report-clean-errors-without-tracebacks) | Upstream origin failures report clean errors without tracebacks | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeOrigin`) |
+| [implemented] | [SAFE-PROFILE-URL](#safe-profile-url-invalid-or-credentialed-origin-urls-fail-offline-without-leaking-secrets) | Invalid or credentialed origin URLs fail offline without leaking secrets | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeProfileURL`) |
+| [implemented] | [SAFE-REDIRECT](#safe-redirect-http-redirects-follow-safe-hops-and-block-unsafe-targets) | HTTP redirects follow safe hops and block unsafe targets | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeRedirect`) |
+| [implemented] | [SAFE-TERMINAL](#safe-terminal-terminal-control-sequences-are-rejected-in-prose-and-escaped-in-json-and-errors) | Terminal control sequences are rejected in prose and escaped in JSON and errors | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeTerminal`) |
+| [implemented] | [SAFE-USAGE](#safe-usage-invalid-cli-usage-fails-offline-without-writing-to-stdout) | Invalid CLI usage fails offline without writing to stdout | [`claim_safety_test.go`](../claim_safety_test.go) (`TestClaimSafeUsage`) |
 
 ## Dependencies
 

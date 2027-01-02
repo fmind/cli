@@ -422,7 +422,15 @@ func runNews(ctx context.Context, c *cli.Command, env *runEnv) error {
 		return err
 	}
 	return withClient(c, env, func(client *api.Client) error {
-		archive, err := client.LoadNews(ctx)
+		var (
+			archive *api.NewsArchive
+			err     error
+		)
+		if !filtered && count <= 100 {
+			archive, err = client.LoadNewsPage(ctx, count)
+		} else {
+			archive, err = client.LoadNews(ctx)
+		}
 		if err != nil {
 			return err
 		}
@@ -433,7 +441,10 @@ func runNews(ctx context.Context, c *cli.Command, env *runEnv) error {
 			return err
 		}
 		found, total := content.SearchNews(archive.Editions, terms, category, medium, count)
-		footer := fmt.Sprintf("%d shown · %d editions", len(found), len(archive.Editions))
+		if !filtered && archive.Total > total {
+			total = archive.Total
+		}
+		footer := fmt.Sprintf("%d shown · %d editions", len(found), total)
 		if filtered {
 			footer = fmt.Sprintf("%d shown · %d matched", len(found), total)
 		}

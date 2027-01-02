@@ -534,7 +534,18 @@ func ParseNews(payload []byte) (*NewsArchive, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &NewsArchive{URL: archiveURL, Editions: editions}, nil
+	total := len(editions)
+	if totalRaw, ok := root["total"]; ok && !bytes.Equal(bytes.TrimSpace(totalRaw), []byte("null")) {
+		var parsedTotal int
+		if err := json.Unmarshal(totalRaw, &parsedTotal, strictUnmarshalOpts); err != nil {
+			return nil, mapDecodeErr("news.total", err)
+		}
+		if parsedTotal < len(editions) {
+			return nil, errs.Runtime("news.total was smaller than returned editions")
+		}
+		total = parsedTotal
+	}
+	return &NewsArchive{URL: archiveURL, Total: total, Editions: editions}, nil
 }
 
 // ParseMarkdown validates an article body payload, rejecting HTML error pages and control sequences.
@@ -564,9 +575,17 @@ func (c *Client) LoadProfileSections(ctx context.Context, sections ProfileSectio
 
 // LoadNews fetches and validates the live daily news archive.
 func (c *Client) LoadNews(ctx context.Context) (*NewsArchive, error) {
+	return c.LoadNewsPage(ctx, 0)
+}
+
+// LoadNewsPage fetches up to limit latest editions via /api/news?limit=<limit>, or the full archive when limit <= 0.
+func (c *Client) LoadNewsPage(ctx context.Context, limit int) (*NewsArchive, error) {
 	u, err := OriginURL(c.profileURL, NewsPath)
 	if err != nil {
 		return nil, err
+	}
+	if limit > 0 {
+		u += "?limit=" + strconv.Itoa(limit)
 	}
 	data, err := c.Download(ctx, u, "application/json")
 	if err != nil {
